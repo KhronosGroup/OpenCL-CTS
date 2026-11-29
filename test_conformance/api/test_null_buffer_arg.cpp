@@ -186,15 +186,12 @@ REGISTER_TEST(null_buffer_arg)
     //
     // - typical case, used everyday: non-null buffer
     // - the case of src as &NULL (the spec-compliance test)
-    // - the case of src as NULL (the backwards-compatibility test, Apple only)
+    // - the case of src as NULL
     //
 
     test_success  = test_setargs_and_execution(queue, kernel, dev_src, dev_dst, NON_NULL_PATH);
     test_success |= test_setargs_and_execution(queue, kernel, dev_src, dev_dst, ADDROF_NULL_PATH);
-
-#ifdef __APPLE__
     test_success |= test_setargs_and_execution(queue, kernel, dev_src, dev_dst, NULL_PATH);
-#endif
 
     // clean up:
     if (dev_src) clReleaseMemObject(dev_src);
