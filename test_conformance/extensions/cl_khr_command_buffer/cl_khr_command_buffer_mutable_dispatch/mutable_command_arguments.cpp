@@ -44,15 +44,7 @@ struct MutableDispatchArgumentsTest : public BasicMutableCommandBufferTest
     bool Skip() override
     {
         if (BasicMutableCommandBufferTest::Skip()) return true;
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
-        bool mutable_support =
-            !clGetDeviceInfo(
-                device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                sizeof(mutable_capabilities), &mutable_capabilities, nullptr)
-            && mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR;
-
-        // require mutable arguments capabillity
-        return !mutable_support;
+        return (mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR) == 0;
     }
 
     cl_mutable_command_khr command;
@@ -634,12 +626,8 @@ struct MutableDispatchSVMArguments : public MutableDispatchArgumentsTest
     {
         if (BasicMutableCommandBufferTest::Skip()) return true;
 
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
         bool mutable_support =
-            !clGetDeviceInfo(
-                device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                sizeof(mutable_capabilities), &mutable_capabilities, nullptr)
-            && mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR;
+            (mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR) != 0;
 
         cl_device_svm_capabilities svm_caps;
         bool svm_capabilities =
@@ -647,7 +635,6 @@ struct MutableDispatchSVMArguments : public MutableDispatchArgumentsTest
                              sizeof(svm_caps), &svm_caps, NULL)
             && svm_caps != 0;
 
-        // require mutable arguments capabillity
         return !svm_capabilities || !mutable_support;
     }
 

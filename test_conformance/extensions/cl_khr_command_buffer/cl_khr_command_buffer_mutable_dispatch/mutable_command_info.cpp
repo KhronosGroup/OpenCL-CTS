@@ -119,8 +119,7 @@ struct PropertiesArray : public InfoMutableCommandBufferTest
     cl_int Run() override
     {
         cl_command_properties_khr props[] = {
-            CL_MUTABLE_DISPATCH_UPDATABLE_FIELDS_KHR,
-            CL_MUTABLE_DISPATCH_ARGUMENTS_KHR, 0
+            CL_MUTABLE_DISPATCH_UPDATABLE_FIELDS_KHR, mutable_capabilities, 0
         };
 
         cl_int error = clCommandNDRangeKernelKHR(
