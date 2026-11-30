@@ -7,6 +7,10 @@
     },
     "test_bruteforce": {
         "--wimpy -1": {
+            "asinh": "pass",
+            "atanh": "pass",
+            "expm1": "pass",
+            "log1p": "pass",
             "math_edge_cases": "pass"
         }
     },
