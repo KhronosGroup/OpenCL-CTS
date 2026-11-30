@@ -191,6 +191,8 @@ REGISTER_TEST(null_buffer_arg)
 
     test_success  = test_setargs_and_execution(queue, kernel, dev_src, dev_dst, NON_NULL_PATH);
     test_success |= test_setargs_and_execution(queue, kernel, dev_src, dev_dst, ADDROF_NULL_PATH);
+    test_success |= test_setargs_and_execution(queue, kernel, dev_src, dev_dst,
+                                               NON_NULL_PATH);
     test_success |= test_setargs_and_execution(queue, kernel, dev_src, dev_dst, NULL_PATH);
 
     // clean up:
