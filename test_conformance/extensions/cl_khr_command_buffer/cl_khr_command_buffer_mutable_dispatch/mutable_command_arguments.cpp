@@ -624,10 +624,10 @@ struct MutableDispatchSVMArguments : public MutableDispatchArgumentsTest
 
     bool Skip() override
     {
-        if (BasicMutableCommandBufferTest::Skip()) return true;
+        if (MutableDispatchArgumentsTest::Skip()) return true;
 
-        bool mutable_support =
-            (mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR) != 0;
+        if ((mutable_capabilities & CL_MUTABLE_DISPATCH_EXEC_INFO_KHR) == 0)
+            return true;
 
         cl_device_svm_capabilities svm_caps;
         bool svm_capabilities =
@@ -635,7 +635,7 @@ struct MutableDispatchSVMArguments : public MutableDispatchArgumentsTest
                              sizeof(svm_caps), &svm_caps, NULL)
             && svm_caps != 0;
 
-        return !svm_capabilities || !mutable_support;
+        return !svm_capabilities;
     }
 
     virtual cl_int SetUp(int elements) override

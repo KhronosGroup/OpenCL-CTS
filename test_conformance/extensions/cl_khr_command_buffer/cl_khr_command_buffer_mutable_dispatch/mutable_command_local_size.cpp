@@ -40,7 +40,10 @@ struct MutableDispatchLocalSize : public InfoMutableCommandBufferTest
     bool Skip() override
     {
         if (InfoMutableCommandBufferTest::Skip()) return true;
-        return (mutable_capabilities & CL_MUTABLE_DISPATCH_LOCAL_SIZE_KHR) == 0;
+        const cl_mutable_dispatch_fields_khr required_caps =
+            CL_MUTABLE_DISPATCH_LOCAL_SIZE_KHR
+            | CL_MUTABLE_DISPATCH_GLOBAL_SIZE_KHR;
+        return (mutable_capabilities & required_caps) != required_caps;
     }
 
     cl_int Run() override
