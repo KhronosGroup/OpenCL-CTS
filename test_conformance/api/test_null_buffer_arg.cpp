@@ -185,7 +185,7 @@ REGISTER_TEST(null_buffer_arg)
     // we test three cases:
     //
     // - typical case, used everyday: non-null buffer
-    // - the case of src as &NULL (the spec-compliance test)
+    // - the case of src as &NULL
     // - the case of src as NULL
     //
 
