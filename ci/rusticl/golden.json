@@ -5,6 +5,13 @@
             "negative_enqueue_invalid_work_dim": "pass"
         }
     },
+    "test_basic": {
+        "": {
+            "enqueued_local_size_non_uniform": "pass",
+            "enqueued_local_size_non_uniform_only": "pass",
+            "enqueued_local_size_uniform": "pass"
+        }
+    },
     "test_bruteforce": {
         "--wimpy -1": {
             "math_edge_cases": "pass"
