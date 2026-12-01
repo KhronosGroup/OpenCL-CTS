@@ -18,6 +18,7 @@
 #include "harness/typeWrappers.h"
 
 #include <cinttypes>
+#include <limits>
 #include <vector>
 
 #define INT_TEST_VALUE 402258822
@@ -89,6 +90,9 @@ struct TestFns
                                    size_t whichDestValue);
     cl_ulong (*ExpectedValueULongFn)(size_t size, cl_ulong *startRefValues,
                                      size_t whichDestValue);
+
+    cl_uint mUIntStartValue;
+    cl_ulong mULongStartValue;
 };
 
 bool check_atomic_support(cl_device_id device, bool extended, bool isLocal,
@@ -275,8 +279,18 @@ int test_atomic_function(cl_device_id deviceID, cl_context context,
 
     std::vector<char> destItems(typeSize * numDestItems);
 
-    void *startValue = (typeSize == 4) ? (void *)&testFns.mIntStartValue
-                                       : (void *)&testFns.mLongStartValue;
+    bool useUnsignedFns = isUnsigned
+        && ((typeSize == 4) ? testFns.ExpectedValueUIntFn != NULL
+                            : testFns.ExpectedValueULongFn != NULL);
+
+    void *startValue;
+    if (typeSize == 4)
+        startValue = useUnsignedFns ? (void *)&testFns.mUIntStartValue
+                                : (void *)&testFns.mIntStartValue;
+    else
+        startValue = useUnsignedFns ? (void *)&testFns.mULongStartValue
+                                : (void *)&testFns.mLongStartValue;
+
     for (size_t i = 0; i < numDestItems; i++)
         memcpy(destItems.data() + i * typeSize, startValue, typeSize);
 
@@ -334,81 +348,73 @@ int test_atomic_function(cl_device_id deviceID, cl_context context,
     // If we have an expectedFn, then we need to generate a final value to
     // compare against. If we don't have one, it's because we're comparing ref
     // values only
-    bool hasExpectedFn = (typeSize == 4)
-        ? (testFns.ExpectedValueIntFn != NULL
-           || (isUnsigned && testFns.ExpectedValueUIntFn != NULL))
-        : (testFns.ExpectedValueLongFn != NULL
-           || (isUnsigned && testFns.ExpectedValueULongFn != NULL));
+    bool hasExpectedFn = useUnsignedFns
+        || ((typeSize == 4) ? testFns.ExpectedValueIntFn != NULL
+                            : testFns.ExpectedValueLongFn != NULL);
 
     if (hasExpectedFn)
     {
         for (size_t i = 0; i < numDestItems; i++)
         {
             char expected[8];
-            cl_int intVal;
-            cl_long longVal;
             if (typeSize == 4)
             {
                 // Int version
-                if (isUnsigned && testFns.ExpectedValueUIntFn != NULL)
-                    intVal = testFns.ExpectedValueUIntFn(
+                if (useUnsignedFns)
+                {
+                    cl_uint val = testFns.ExpectedValueUIntFn(
                         threadSize, (cl_uint *)startRefValues.data(), i);
+                    memcpy(expected, &val, sizeof(val));
+                }
                 else
-                    intVal = testFns.ExpectedValueIntFn(
+                {
+                    cl_int intVal = testFns.ExpectedValueIntFn(
                         threadSize, (cl_int *)startRefValues.data(), i);
-                memcpy(expected, &intVal, sizeof(intVal));
+                    memcpy(expected, &intVal, sizeof(intVal));
+                }
             }
             else
             {
                 // Long version
-                if (isUnsigned && testFns.ExpectedValueULongFn != NULL)
-                    longVal = testFns.ExpectedValueULongFn(
+                if (useUnsignedFns)
+                {
+                    cl_ulong val = testFns.ExpectedValueULongFn(
                         threadSize, (cl_ulong *)startRefValues.data(), i);
+                    memcpy(expected, &val, sizeof(val));
+                }
                 else
-                    longVal = testFns.ExpectedValueLongFn(
+                {
+                    cl_long longVal = testFns.ExpectedValueLongFn(
                         threadSize, (cl_long *)startRefValues.data(), i);
-                memcpy(expected, &longVal, sizeof(longVal));
+                    memcpy(expected, &longVal, sizeof(longVal));
+                }
             }
 
             if (memcmp(expected, destItems.data() + i * typeSize, typeSize)
                 != 0)
             {
-                if (typeSize == 4)
+                char expectedStr[64], resultStr[64];
+                print_type_to_string(dataType, expected, expectedStr);
+                print_type_to_string(dataType, destItems.data() + i * typeSize,
+                                     resultStr);
+                log_error("ERROR: Result %zu from kernel does not "
+                          "validate! (should be %s, was %s)\n",
+                          i, expectedStr, resultStr);
+                for (size_t t = 0; t < threadSize; t++)
                 {
-                    cl_int *outValue =
-                        (cl_int *)(destItems.data() + i * typeSize);
-                    log_error("ERROR: Result %zu from kernel does not "
-                              "validate! (should be %d, was %d)\n",
-                              i, intVal, *outValue);
-                    cl_int *startRefs = (cl_int *)startRefValues.data();
-                    cl_int *refs = (cl_int *)refValues.data();
-                    for (i = 0; i < threadSize; i++)
+                    char refStr[64];
+                    print_type_to_string(
+                        dataType, refValues.data() + t * typeSize, refStr);
+                    if (!startRefValues.empty())
                     {
-                        if (startRefs != NULL)
-                            log_info(" --- %zu - %d --- %d\n", i, startRefs[i],
-                                     refs[i]);
-                        else
-                            log_info(" --- %zu --- %d\n", i, refs[i]);
+                        char startStr[64];
+                        print_type_to_string(
+                            dataType, startRefValues.data() + t * typeSize,
+                            startStr);
+                        log_info(" --- %zu - %s --- %s\n", t, startStr, refStr);
                     }
-                }
-                else
-                {
-                    cl_long *outValue =
-                        (cl_long *)(destItems.data() + i * typeSize);
-                    log_error("ERROR: Result %zu from kernel does not "
-                              "validate! (should be %" PRId64 ", was %" PRId64
-                              ")\n",
-                              i, longVal, *outValue);
-                    cl_long *startRefs = (cl_long *)startRefValues.data();
-                    cl_long *refs = (cl_long *)refValues.data();
-                    for (i = 0; i < threadSize; i++)
-                    {
-                        if (startRefs != NULL)
-                            log_info(" --- %zu - %" PRId64 " --- %" PRId64 "\n",
-                                     i, startRefs[i], refs[i]);
-                        else
-                            log_info(" --- %zu --- %" PRId64 "\n", i, refs[i]);
-                    }
+                    else
+                        log_info(" --- %zu --- %s\n", t, refStr);
                 }
                 return -1;
             }
@@ -481,25 +487,13 @@ int test_atomic_function(cl_device_id deviceID, cl_context context,
 
     if (memcmp(refValues.data(), destItems.data(), typeSize) != 0)
     {
-        if (typeSize == 4)
-        {
-            cl_int *s = (cl_int *)destItems.data();
-            cl_int *r = (cl_int *)refValues.data();
-            log_error("ERROR: atomic function operated correctly but did NOT "
-                      "return correct 'old' value "
-                      " (should have been %d, returned %d)!\n",
-                      *s, *r);
-        }
-        else
-        {
-            cl_long *s = (cl_long *)destItems.data();
-            cl_long *r = (cl_long *)refValues.data();
-            log_error("ERROR: atomic function operated correctly but did NOT "
-                      "return correct 'old' value "
-                      " (should have been %" PRId64 ", returned %" PRId64
-                      ")!\n",
-                      *s, *r);
-        }
+        char startStr[64], oldStr[64];
+        print_type_to_string(dataType, destItems.data(), startStr);
+        print_type_to_string(dataType, refValues.data(), oldStr);
+        log_error("ERROR: atomic function operated correctly but did NOT "
+                  "return correct 'old' value "
+                  " (should have been %s, returned %s)!\n",
+                  startStr, oldStr);
         return -1;
     }
 
@@ -889,6 +883,14 @@ REGISTER_TEST(atomic_xchg)
     return errors;
 }
 
+template<typename T> void test_atomic_gen(size_t size, T *startRefValues, MTdata d)
+{
+    for (size_t i = 0; i < size; i++)
+        if constexpr (sizeof(T) == 4)
+            startRefValues[i] = (T)genrand_int32(d);
+        else
+            startRefValues[i] = (T)genrand_int64(d);
+}
 
 #pragma mark ---- min
 
@@ -898,78 +900,33 @@ const char atom_min_core[] =
 const char atomic_min_core[] =
     "    oldValues[tid] = atomic_min( &destMemory[0], oldValues[tid] );\n";
 
-cl_int test_atomic_min_result_int(size_t size, cl_int *startRefValues,
-                                  size_t whichDestValue)
+template <typename T>
+T test_atomic_min_result(size_t size, T *startRefValues, size_t whichDestValue)
 {
-    cl_int total = 0x7fffffffL;
+    T total = std::numeric_limits<T>::max();
     for (size_t i = 0; i < size; i++)
-    {
         if (startRefValues[i] < total) total = startRefValues[i];
-    }
     return total;
-}
-
-cl_uint test_atomic_min_result_uint(size_t size, cl_uint *startRefValues,
-                                    size_t whichDestValue)
-{
-    cl_uint total = 0x7fffffffL;
-    for (size_t i = 0; i < size; i++)
-    {
-        if (startRefValues[i] < total) total = startRefValues[i];
-    }
-    return total;
-}
-
-void test_atomic_min_gen_int(size_t size, cl_int *startRefValues, MTdata d)
-{
-    for (size_t i = 0; i < size; i++)
-        startRefValues[i] = (cl_int)genrand_int32(d);
-}
-
-cl_long test_atomic_min_result_long(size_t size, cl_long *startRefValues,
-                                    size_t whichDestValue)
-{
-    cl_long total = 0x7fffffffffffffffLL;
-    for (size_t i = 0; i < size; i++)
-    {
-        if (startRefValues[i] < total) total = startRefValues[i];
-    }
-    return total;
-}
-
-cl_ulong test_atomic_min_result_ulong(size_t size, cl_ulong *startRefValues,
-                                      size_t whichDestValue)
-{
-    cl_ulong total = 0x7fffffffffffffffLL;
-    for (size_t i = 0; i < size; i++)
-    {
-        if (startRefValues[i] < total) total = startRefValues[i];
-    }
-    return total;
-}
-
-void test_atomic_min_gen_long(size_t size, cl_long *startRefValues, MTdata d)
-{
-    for (size_t i = 0; i < size; i++)
-        startRefValues[i] = (cl_long)genrand_int64(d);
 }
 
 REGISTER_TEST(atomic_min)
 {
-    TestFns set = { 0x7fffffffL,
-                    0x7fffffffffffffffLL,
+    TestFns set = { std::numeric_limits<cl_int>::max(),
+                    std::numeric_limits<cl_long>::max(),
                     NULL,
-                    test_atomic_min_result_int,
-                    test_atomic_min_gen_int,
+                    test_atomic_min_result<cl_int>,
+                    test_atomic_gen<cl_int>,
                     NULL,
-                    test_atomic_min_result_long,
-                    test_atomic_min_gen_long,
-                    NULL,
-                    NULL,
+                    test_atomic_min_result<cl_long>,
+                    test_atomic_gen<cl_long>,
                     NULL,
                     NULL,
-                    test_atomic_min_result_uint,
-                    test_atomic_min_result_ulong };
+                    NULL,
+                    NULL,
+                    test_atomic_min_result<cl_uint>,
+                    test_atomic_min_result<cl_ulong>,
+                    std::numeric_limits<cl_uint>::max(),
+                    std::numeric_limits<cl_ulong>::max() };
 
     if (test_atomic_function_set(
             device, context, queue, num_elements, atom_min_core, set, true,
@@ -993,78 +950,33 @@ const char atom_max_core[] =
 const char atomic_max_core[] =
     "    oldValues[tid] = atomic_max( &destMemory[0], oldValues[tid] );\n";
 
-cl_int test_atomic_max_result_int(size_t size, cl_int *startRefValues,
-                                  size_t whichDestValue)
+template <typename T>
+T test_atomic_max_result(size_t size, T *startRefValues, size_t whichDestValue)
 {
-    cl_int total = 0;
+    T total = std::numeric_limits<T>::min();
     for (size_t i = 0; i < size; i++)
-    {
         if (startRefValues[i] > total) total = startRefValues[i];
-    }
     return total;
-}
-
-cl_uint test_atomic_max_result_uint(size_t size, cl_uint *startRefValues,
-                                    size_t whichDestValue)
-{
-    cl_uint total = 0;
-    for (size_t i = 0; i < size; i++)
-    {
-        if (startRefValues[i] > total) total = startRefValues[i];
-    }
-    return total;
-}
-
-void test_atomic_max_gen_int(size_t size, cl_int *startRefValues, MTdata d)
-{
-    for (size_t i = 0; i < size; i++)
-        startRefValues[i] = (cl_int)genrand_int32(d);
-}
-
-cl_long test_atomic_max_result_long(size_t size, cl_long *startRefValues,
-                                    size_t whichDestValue)
-{
-    cl_long total = 0;
-    for (size_t i = 0; i < size; i++)
-    {
-        if (startRefValues[i] > total) total = startRefValues[i];
-    }
-    return total;
-}
-
-cl_ulong test_atomic_max_result_ulong(size_t size, cl_ulong *startRefValues,
-                                      size_t whichDestValue)
-{
-    cl_ulong total = 0;
-    for (size_t i = 0; i < size; i++)
-    {
-        if (startRefValues[i] > total) total = startRefValues[i];
-    }
-    return total;
-}
-
-void test_atomic_max_gen_long(size_t size, cl_long *startRefValues, MTdata d)
-{
-    for (size_t i = 0; i < size; i++)
-        startRefValues[i] = (cl_long)genrand_int64(d);
 }
 
 REGISTER_TEST(atomic_max)
 {
-    TestFns set = { 0,
-                    0,
+    TestFns set = { std::numeric_limits<cl_int>::min(),
+                    std::numeric_limits<cl_long>::min(),
                     NULL,
-                    test_atomic_max_result_int,
-                    test_atomic_max_gen_int,
+                    test_atomic_max_result<cl_int>,
+                    test_atomic_gen<cl_int>,
                     NULL,
-                    test_atomic_max_result_long,
-                    test_atomic_max_gen_long,
-                    NULL,
-                    NULL,
+                    test_atomic_max_result<cl_long>,
+                    test_atomic_gen<cl_long>,
                     NULL,
                     NULL,
-                    test_atomic_max_result_uint,
-                    test_atomic_max_result_ulong };
+                    NULL,
+                    NULL,
+                    test_atomic_max_result<cl_uint>,
+                    test_atomic_max_result<cl_ulong>,
+                    std::numeric_limits<cl_uint>::min(),
+                    std::numeric_limits<cl_ulong>::min() };
 
     if (test_atomic_function_set(
             device, context, queue, num_elements, atom_max_core, set, true,
