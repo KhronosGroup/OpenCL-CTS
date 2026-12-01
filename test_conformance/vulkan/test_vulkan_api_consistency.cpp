@@ -14,9 +14,12 @@
 // limitations under the License.
 //
 
+#ifdef VULKAN_IS_SUPPORTED
 #include <vulkan_interop_common.hpp>
 #include <opencl_vulkan_wrapper.hpp>
 #include <vulkan_wrapper.hpp>
+#endif
+
 #if !defined(__APPLE__)
 #include <CL/cl.h>
 #include <CL/cl_ext.h>
@@ -31,12 +34,12 @@
 #include <iostream>
 #include <string.h>
 #include <inttypes.h>
+
 #include "harness/testHarness.h"
 #include "harness/typeWrappers.h"
 #include "harness/deviceInfo.h"
 
 #include "vulkan_test_base.h"
-#include "opencl_vulkan_wrapper.hpp"
 
 namespace {
 
@@ -49,25 +52,15 @@ struct ConsistencyExternalBufferTest : public VulkanTestBase
 
     cl_int Run() override
     {
+#ifdef _WIN32
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+#else
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_OPAQUE_FD_EXTENSION_NAME);
+#endif
 
+#ifdef VULKAN_IS_SUPPORTED
         cl_int errNum = CL_SUCCESS;
         uint32_t bufferSize = 32;
-
-#ifdef _WIN32
-        if (!is_extension_available(device, "cl_khr_external_memory_win32"))
-        {
-            throw std::runtime_error(
-                "Device does not support "
-                "cl_khr_external_memory_win32 extension \n");
-        }
-#else
-        if (!is_extension_available(device, "cl_khr_external_memory_opaque_fd"))
-        {
-            log_info("Device does not support "
-                     "cl_khr_external_memory_opaque_fd extension \n");
-            return TEST_SKIPPED_ITSELF;
-        }
-#endif
 
         VulkanExternalMemoryHandleType vkExternalMemoryHandleType =
             getSupportedVulkanExternalMemoryHandleTypeList(
@@ -143,13 +136,6 @@ struct ConsistencyExternalBufferTest : public VulkanTestBase
 
         buffer.reset();
 
-        // Passing valid extMemProperties and buffersize
-        buffer = clCreateBufferWithProperties(context, extMemProperties.data(),
-                                              1, bufferSize, NULL, &errNum);
-        test_error(errNum, "Unable to create buffer with Properties");
-
-        buffer.reset();
-
         // Not passing external memory handle
         std::vector<cl_mem_properties> extMemProperties2{
 #ifdef _WIN32
@@ -178,7 +164,17 @@ struct ConsistencyExternalBufferTest : public VulkanTestBase
         test_failure_error(errNum, CL_INVALID_BUFFER_SIZE,
                            "Should return CL_INVALID_BUFFER_SIZE");
 
+        buffer.reset();
+
+        // Passing valid extMemProperties and buffersize
+        buffer = clCreateBufferWithProperties(context, extMemProperties.data(),
+                                              1, bufferSize, NULL, &errNum);
+        test_error(errNum, "Unable to create buffer with Properties");
+
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 
@@ -191,23 +187,15 @@ struct ConsistencyExternalImageTest : public VulkanTestBase
 
     cl_int Run() override
     {
+#ifdef _WIN32
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+#else
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_OPAQUE_FD_EXTENSION_NAME);
+#endif
+
+#ifdef VULKAN_IS_SUPPORTED
         cl_int errNum = CL_SUCCESS;
 
-#ifdef _WIN32
-        if (!is_extension_available(device, "cl_khr_external_memory_win32"))
-        {
-            throw std::runtime_error(
-                "Device does not support"
-                "cl_khr_external_memory_win32 extension \n");
-        }
-#else
-        if (!is_extension_available(device, "cl_khr_external_memory_opaque_fd"))
-        {
-            log_info("Device does not support cl_khr_external_memory_opaque_fd "
-                     "extension \n");
-            return TEST_SKIPPED_ITSELF;
-        }
-#endif
         uint32_t width = 256;
         uint32_t height = 16;
         cl_image_desc image_desc;
@@ -308,13 +296,6 @@ struct ConsistencyExternalImageTest : public VulkanTestBase
 
         clMemWrapper image;
 
-        // Pass valid properties, image_desc and image_format
-        image = clCreateImageWithProperties(
-            context, extMemProperties.data(), CL_MEM_READ_WRITE, &img_format,
-            &image_desc, NULL /* host_ptr */, &errNum);
-        test_error(errNum, "Unable to create Image with Properties");
-        image.reset();
-
         // Passing image_format as NULL
         image = clCreateImageWithProperties(context, extMemProperties.data(),
                                             CL_MEM_READ_WRITE, NULL,
@@ -336,7 +317,16 @@ struct ConsistencyExternalImageTest : public VulkanTestBase
                            "when image desc passed as NULL");
         image.reset();
 
+        // Pass valid properties, image_desc and image_format
+        image = clCreateImageWithProperties(
+            context, extMemProperties.data(), CL_MEM_READ_WRITE, &img_format,
+            &image_desc, NULL /* host_ptr */, &errNum);
+        test_error(errNum, "Unable to create Image with Properties");
+
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 
@@ -349,23 +339,14 @@ struct ConsistencyExternalSemaphoreTest : public VulkanTestBase
 
     cl_int Run() override
     {
-        cl_int errNum = CL_SUCCESS;
-
 #ifdef _WIN32
-        if (!is_extension_available(device, "cl_khr_external_memory_win32"))
-        {
-            throw std::runtime_error(
-                "Device does not support"
-                "cl_khr_external_memory_win32 extension \n");
-        }
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
 #else
-        if (!is_extension_available(device, "cl_khr_external_memory_opaque_fd"))
-        {
-            log_info("Device does not support cl_khr_external_memory_opaque_fd "
-                     "extension \n");
-            return TEST_SKIPPED_ITSELF;
-        }
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_OPAQUE_FD_EXTENSION_NAME);
 #endif
+
+#ifdef VULKAN_IS_SUPPORTED
+        cl_int errNum = CL_SUCCESS;
 
         std::vector<VulkanExternalSemaphoreHandleType>
             supportedExternalSemaphores =
@@ -499,6 +480,9 @@ struct ConsistencyExternalSemaphoreTest : public VulkanTestBase
         }
 
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 
