@@ -22,6 +22,7 @@ struct ExportDXSignal final : DXFenceTestBase
 
     int Run() override
     {
+#ifdef D3D12_IS_SUPPORTED
         size_t export_types_size = 0;
         errcode =
             clGetDeviceInfo(device, CL_DEVICE_SEMAPHORE_EXPORT_HANDLE_TYPES_KHR,
@@ -41,7 +42,7 @@ struct ExportDXSignal final : DXFenceTestBase
             log_info(
                 "Could not find CL_SEMAPHORE_HANDLE_D3D12_FENCE_KHR between "
                 "the supported export types\n");
-            return TEST_FAIL;
+            return TEST_SKIPPED_ITSELF;
         }
 
         constexpr cl_semaphore_properties_khr sem_props[] = {
@@ -101,6 +102,9 @@ struct ExportDXSignal final : DXFenceTestBase
         exported_fence->Release();
 
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 
@@ -117,6 +121,7 @@ struct ExportDXWait final : DXFenceTestBase
 
     int Run() override
     {
+#ifdef D3D12_IS_SUPPORTED
         size_t export_types_size = 0;
         errcode =
             clGetDeviceInfo(device, CL_DEVICE_SEMAPHORE_EXPORT_HANDLE_TYPES_KHR,
@@ -136,7 +141,7 @@ struct ExportDXWait final : DXFenceTestBase
             log_info(
                 "Could not find CL_SEMAPHORE_HANDLE_D3D12_FENCE_KHR between "
                 "the supported export types\n");
-            return TEST_FAIL;
+            return TEST_SKIPPED_ITSELF;
         }
 
         constexpr cl_semaphore_properties_khr sem_props[] = {
@@ -209,6 +214,9 @@ struct ExportDXWait final : DXFenceTestBase
         exported_fence->Release();
 
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 

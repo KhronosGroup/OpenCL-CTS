@@ -111,76 +111,61 @@ void print_buffer(BufferType* buf, size_t w, size_t h, size_t d) {
 }
 #endif
 
-// Returns true if the two specified regions overlap.
+// Returns true if the two specified regions overlap. This is an adapted version
+// of spec reference:
+// https://registry.khronos.org/OpenCL/specs/unified/html/OpenCL_API.html#check-copy-overlap
 bool check_overlap_rect(size_t src_offset[3], size_t dst_offset[3],
-                        size_t region[3], size_t src)
+                        size_t region[3], size_t row_pitch_in,
+                        size_t slice_pitch_in)
 {
-    // Copy between cl buffers.
+    size_t row_pitch = effective_row_pitch(row_pitch_in, region[0]);
     size_t slice_pitch =
-        (width[src] * height[src] != 1) ? width[src] * height[src] : 0;
-    size_t row_pitch = width[src];
+        (slice_pitch_in == 0) ? region[1] * row_pitch : slice_pitch_in;
 
-    const size_t src_min[] = { src_offset[0], src_offset[1], src_offset[2] };
-    const size_t src_max[] = { src_offset[0] + region[0],
-                               src_offset[1] + region[1],
-                               src_offset[2] + region[2] };
+    const size_t slice_size = (region[1] - 1) * row_pitch + region[0];
+    const size_t block_size = (region[2] - 1) * slice_pitch + slice_size;
 
-    const size_t dst_min[] = { dst_offset[0], dst_offset[1], dst_offset[2] };
-    const size_t dst_max[] = { dst_offset[0] + region[0],
-                               dst_offset[1] + region[1],
-                               dst_offset[2] + region[2] };
-    // Check for overlap
-    bool overlap = true;
-    unsigned i;
-    for (i = 0; i != 3; ++i)
-    {
-        overlap =
-            overlap && (src_min[i] < dst_max[i]) && (src_max[i] > dst_min[i]);
-    }
-
-    size_t dst_start =
-        dst_offset[2] * slice_pitch + dst_offset[1] * row_pitch + dst_offset[0];
-    size_t dst_end = dst_start
-        + (region[2] * slice_pitch + region[1] * row_pitch + region[0]);
-    size_t src_start =
+    const size_t src_start =
         src_offset[2] * slice_pitch + src_offset[1] * row_pitch + src_offset[0];
-    size_t src_end = src_start
-        + (region[2] * slice_pitch + region[1] * row_pitch + region[0]);
-    if (!overlap)
+    const size_t src_end = src_start + block_size;
+    const size_t dst_start =
+        dst_offset[2] * slice_pitch + dst_offset[1] * row_pitch + dst_offset[0];
+    const size_t dst_end = dst_start + block_size;
+
+    /* No overlap if dst ends before src starts or if src ends
+     * before dst starts.
+     */
+    if (dst_end <= src_start || src_end <= dst_start) return false;
+
+    /* No overlap if region[0] for dst or src fits in the gap
+     * between region[0] and row_pitch.
+     */
     {
-        size_t delta_src_x = (src_offset[0] + region[0] > row_pitch)
-            ? src_offset[0] + region[0] - row_pitch
-            : 0;
-        size_t delta_dst_x = (dst_offset[0] + region[0] > row_pitch)
-            ? dst_offset[0] + region[0] - row_pitch
-            : 0;
-        if ((delta_src_x > 0 && delta_src_x > dst_offset[0])
-            || (delta_dst_x > 0 && delta_dst_x > src_offset[0]))
-        {
-            if ((src_start <= dst_start && dst_start < src_end)
-                || (dst_start <= src_start && src_start < dst_end))
-                overlap = true;
-        }
-        if (region[2] > 1)
-        {
-            size_t src_height = slice_pitch / row_pitch;
-            size_t dst_height = slice_pitch / row_pitch;
-            size_t delta_src_y = (src_offset[1] + region[1] > src_height)
-                ? src_offset[1] + region[1] - src_height
-                : 0;
-            size_t delta_dst_y = (dst_offset[1] + region[1] > dst_height)
-                ? dst_offset[1] + region[1] - dst_height
-                : 0;
-            if ((delta_src_y > 0 && delta_src_y > dst_offset[1])
-                || (delta_dst_y > 0 && delta_dst_y > src_offset[1]))
-            {
-                if ((src_start <= dst_start && dst_start < src_end)
-                    || (dst_start <= src_start && src_start < dst_end))
-                    overlap = true;
-            }
-        }
+        const size_t src_dx = src_offset[0] % row_pitch;
+        const size_t dst_dx = dst_offset[0] % row_pitch;
+        if (((dst_dx >= src_dx + region[0])
+             && (dst_dx + region[0] <= src_dx + row_pitch))
+            || ((src_dx >= dst_dx + region[0])
+                && (src_dx + region[0] <= dst_dx + row_pitch)))
+            return false;
     }
-    return overlap;
+
+    /* No overlap if region[1] for dst or src fits in the gap
+     * between region[1] and slice_pitch.
+     */
+    {
+        const size_t src_dy =
+            (src_offset[1] * row_pitch + src_offset[0]) % slice_pitch;
+        const size_t dst_dy =
+            (dst_offset[1] * row_pitch + dst_offset[0]) % slice_pitch;
+        if (((dst_dy >= src_dy + slice_size)
+             && (dst_dy + slice_size <= src_dy + slice_pitch))
+            || ((src_dy >= dst_dy + slice_size)
+                && (src_dy + slice_size <= dst_dy + slice_pitch)))
+            return false;
+    }
+
+    return true;
 }
 
 // This function invokes the CopyBufferRect CL command and then mirrors the operation on the host side verify buffers.
@@ -203,7 +188,9 @@ int copy_region(size_t src, size_t soffset[3], size_t sregion[3], size_t dst,
     }
 
     cl_int err;
-    if (check_overlap_rect(soffset, doffset, sregion, src))
+    if (src == dst
+        && check_overlap_rect(soffset, doffset, sregion, src_row_pitch,
+                              src_slice_pitch))
     {
         log_info("Copy overlap reported, skipping copy buffer rect\n");
         return CL_SUCCESS;
@@ -266,7 +253,9 @@ int immutable_copy_region(size_t src, size_t soffset[3], size_t sregion[3],
         (width[dst] * height[dst] != 1) ? width[dst] * height[dst] : 0;
 
     cl_int err;
-    if (check_overlap_rect(soffset, doffset, sregion, src))
+    if (src == dst
+        && check_overlap_rect(soffset, doffset, sregion, width[src],
+                              src_slice_pitch))
     {
         log_info("Copy overlap reported, skipping copy buffer rect\n");
         return CL_SUCCESS;
@@ -292,14 +281,19 @@ int immutable_copy_region(size_t src, size_t soffset[3], size_t sregion[3],
 
 // This function compares the destination region in the buffer pointed
 // to by device, to the source region of the specified verify buffer.
-int verify_region(BufferType* device, size_t src, size_t soffset[3], size_t sregion[3], size_t dst, size_t doffset[3]) {
+int verify_region(BufferType* device, size_t src, size_t soffset[3],
+                  size_t sregion[3], size_t dst, size_t doffset[3],
+                  size_t src_row_pitch = 0, size_t dst_row_pitch = 0,
+                  size_t src_slice_pitch = 0, size_t dst_slice_pitch = 0)
+{
 
     // Copy between host buffers.
-    size_t spitch = width[src];
-    size_t sslice = width[src]*height[src];
-
-    size_t dpitch = width[dst];
-    size_t dslice = width[dst]*height[dst];
+    size_t spitch = (src_row_pitch == 0) ? sregion[0] : src_row_pitch;
+    size_t sslice =
+        (src_slice_pitch == 0) ? sregion[1] * spitch : src_slice_pitch;
+    size_t dpitch = (dst_row_pitch == 0) ? sregion[0] : dst_row_pitch;
+    size_t dslice =
+        (dst_slice_pitch == 0) ? sregion[1] * dpitch : dst_slice_pitch;
 
     size_t total = sregion[0] * sregion[1] * sregion[2];
     for (size_t i = 0; i != total; ++i) {
@@ -345,19 +339,26 @@ int read_verify_region(size_t src, size_t soffset[3], size_t sregion[3], size_t 
     // Clear the temporary destination host buffer.
     memset(tmp_buffer.data(), 0xff, tmp_buffer_size * sizeof(BufferType));
 
-    size_t src_slice_pitch = (width[src]*height[src] != 1) ? width[src]*height[src] : 0;
-    size_t dst_slice_pitch = (width[dst]*height[dst] != 1) ? width[dst]*height[dst] : 0;
+    // Compute or provide zero pitches randomly
+    size_t src_row_pitch = ((genrand_int32(mt) % 2) != 0) ? width[src] : 0;
+    size_t dst_row_pitch = ((genrand_int32(mt) % 2) != 0) ? width[dst] : 0;
+    size_t src_slice_pitch =
+        random_slice_pitch(src_row_pitch, sregion[0], height[src]);
+    size_t dst_slice_pitch =
+        random_slice_pitch(dst_row_pitch, dregion[0], height[dst]);
 
-    // Copy the source region of the cl buffer, to the destination region of the temporary buffer.
+    // Copy the source region of the cl buffer, to the destination region of the
+    // temporary buffer.
     CL_EXIT_ERROR(clEnqueueReadBufferRect(
                       gQueue, buffer[src], CL_TRUE, soffset, doffset, sregion,
-                      width[src], src_slice_pitch, width[dst], dst_slice_pitch,
-                      tmp_buffer.data(), 0, NULL, NULL),
+                      src_row_pitch, src_slice_pitch, dst_row_pitch,
+                      dst_slice_pitch, tmp_buffer.data(), 0, NULL, NULL),
                   "clEnqueueCopyBufferRect failed between %u and %u",
                   (unsigned)src, (unsigned)dst);
 
-    return verify_region(tmp_buffer.data(), src, soffset, sregion, dst,
-                         doffset);
+    return verify_region(tmp_buffer.data(), src, soffset, sregion, dst, doffset,
+                         src_row_pitch, dst_row_pitch, src_slice_pitch,
+                         dst_slice_pitch);
 }
 
 // This function performs the same verification check as
@@ -389,28 +390,35 @@ int map_verify_region(size_t src) {
 
 // This function generates a new temporary buffer and then writes a
 // region of it to a region in the specified destination buffer.
-int write_region(size_t src, size_t soffset[3], size_t sregion[3], size_t dst, size_t doffset[3], size_t dregion[3]) {
-
+int write_region(size_t src, size_t soffset[3], size_t sregion[3], size_t dst,
+                 size_t doffset[3], size_t dregion[3])
+{
     initialize_image(tmp_buffer.data(), tmp_buffer_size, 1, 1, mt);
-    // memset(tmp_buffer, 0xf0, tmp_buffer_size);
+    // Compute or provide zero pitches randomly
+    size_t src_row_pitch = ((genrand_int32(mt) % 2) != 0) ? width[src] : 0;
+    size_t dst_row_pitch = ((genrand_int32(mt) % 2) != 0) ? width[dst] : 0;
+    size_t src_slice_pitch =
+        random_slice_pitch(src_row_pitch, sregion[0], height[src]);
+    size_t dst_slice_pitch =
+        random_slice_pitch(dst_row_pitch, dregion[0], height[dst]);
 
-    size_t src_slice_pitch = (width[src]*height[src] != 1) ? width[src]*height[src] : 0;
-    size_t dst_slice_pitch = (width[dst]*height[dst] != 1) ? width[dst]*height[dst] : 0;
-
-    // Copy the source region of the cl buffer, to the destination region of the temporary buffer.
-    CL_EXIT_ERROR(
-        clEnqueueWriteBufferRect(gQueue, buffer[dst], CL_TRUE, doffset, soffset,
-                                 /*sregion,*/ dregion, width[dst],
-                                 dst_slice_pitch, width[src], src_slice_pitch,
-                                 tmp_buffer.data(), 0, NULL, NULL),
-        "clEnqueueWriteBufferRect failed between %u and %u", (unsigned)src,
-        (unsigned)dst);
+    // Copy the source region of the cl buffer, to the destination region of the
+    // temporary buffer.
+    CL_EXIT_ERROR(clEnqueueWriteBufferRect(
+                      gQueue, buffer[dst], CL_TRUE, doffset, soffset,
+                      /*sregion,*/ dregion, dst_row_pitch, dst_slice_pitch,
+                      src_row_pitch, src_slice_pitch, tmp_buffer.data(), 0,
+                      NULL, NULL),
+                  "clEnqueueWriteBufferRect failed between %u and %u",
+                  (unsigned)src, (unsigned)dst);
 
     // Copy from the temporary buffer to the host buffer.
-    size_t spitch = width[src];
-    size_t sslice = width[src]*height[src];
-    size_t dpitch = width[dst];
-    size_t dslice = width[dst]*height[dst];
+    size_t spitch = (src_row_pitch == 0) ? sregion[0] : src_row_pitch;
+    size_t sslice =
+        (src_slice_pitch == 0) ? sregion[1] * spitch : src_slice_pitch;
+    size_t dpitch = (dst_row_pitch == 0) ? sregion[0] : dst_row_pitch;
+    size_t dslice =
+        (dst_slice_pitch == 0) ? sregion[1] * dpitch : dst_slice_pitch;
 
     size_t total = sregion[0] * sregion[1] * sregion[2];
     for (size_t i = 0; i != total; ++i) {

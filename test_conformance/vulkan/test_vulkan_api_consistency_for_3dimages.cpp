@@ -14,9 +14,12 @@
 // limitations under the License.
 //
 
+#ifdef VULKAN_IS_SUPPORTED
 #include <vulkan_interop_common.hpp>
 #include <opencl_vulkan_wrapper.hpp>
 #include <vulkan_wrapper.hpp>
+#endif
+
 #if !defined(__APPLE__)
 #include <CL/cl.h>
 #include <CL/cl_ext.h>
@@ -30,13 +33,13 @@
 #include <iostream>
 #include <string.h>
 #include <inttypes.h>
+
 #include "harness/testHarness.h"
 #include "harness/typeWrappers.h"
 #include "harness/deviceInfo.h"
 #include <string>
 
 #include "vulkan_test_base.h"
-#include "opencl_vulkan_wrapper.hpp"
 
 namespace {
 
@@ -49,23 +52,15 @@ struct ConsistencyExternalImage3DTest : public VulkanTestBase
 
     cl_int Run() override
     {
+#ifdef _WIN32
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+#else
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_OPAQUE_FD_EXTENSION_NAME);
+#endif
+
+#ifdef VULKAN_IS_SUPPORTED
         cl_int errNum;
 
-#ifdef _WIN32
-        if (!is_extension_available(device, "cl_khr_external_memory_win32"))
-        {
-            throw std::runtime_error(
-                "Device does not support"
-                "cl_khr_external_memory_win32 extension \n");
-        }
-#else
-        if (!is_extension_available(device, "cl_khr_external_memory_opaque_fd"))
-        {
-            log_info("Device does not support "
-                     "cl_khr_external_memory_opaque_fd extension \n");
-            return TEST_SKIPPED_ITSELF;
-        }
-#endif
         uint32_t width = 256;
         uint32_t height = 16;
         uint32_t depth = 10;
@@ -99,9 +94,9 @@ struct ConsistencyExternalImage3DTest : public VulkanTestBase
                  memoryTypeList[0].getMemoryTypeProperty());
         log_info("Image size : %" PRIu64 "\n", vkImage3D.getSize());
 
-        VulkanDeviceMemory* vkDeviceMem =
+        std::unique_ptr<VulkanDeviceMemory> vkDeviceMem(
             new VulkanDeviceMemory(*vkDevice, vkImage3D, memoryTypeList[0],
-                                   vkExternalMemoryHandleType);
+                                   vkExternalMemoryHandleType));
         vkDeviceMem->bindImage(vkImage3D, 0);
 
         [[maybe_unused]] void* handle = NULL;
@@ -167,13 +162,6 @@ struct ConsistencyExternalImage3DTest : public VulkanTestBase
 
         clMemWrapper image;
 
-        // Pass valid properties, image_desc and image_format
-        image = clCreateImageWithProperties(
-            context, extMemProperties.data(), CL_MEM_READ_WRITE, &img_format,
-            &image_desc, NULL /* host_ptr */, &errNum);
-        test_error(errNum, "Unable to create Image with Properties");
-        image.reset();
-
         // Passing image_format as NULL
         image = clCreateImageWithProperties(context, extMemProperties.data(),
                                             CL_MEM_READ_WRITE, NULL,
@@ -195,7 +183,16 @@ struct ConsistencyExternalImage3DTest : public VulkanTestBase
                            "when image desc passed as NULL");
         image.reset();
 
+        // Pass valid properties, image_desc and image_format
+        image = clCreateImageWithProperties(
+            context, extMemProperties.data(), CL_MEM_READ_WRITE, &img_format,
+            &image_desc, NULL /* host_ptr */, &errNum);
+        test_error(errNum, "Unable to create Image with Properties");
+
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 

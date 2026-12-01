@@ -16,7 +16,7 @@
 #include "harness/compat.h"
 #include "harness/testHarness.h"
 #include "harness/kernelHelpers.h"
-#include "harness/mt19937.cpp"
+#include "harness/mt19937.h"
 
 #include <CL/cl_half.h>
 
@@ -67,7 +67,5 @@ static test_status InitCL(cl_device_id device)
 int main(int argc, const char *argv[])
 {
     gMTdata = init_genrand(0);
-    return runTestHarnessWithCheck(
-        argc, argv, test_registry::getInstance().num_tests(),
-        test_registry::getInstance().definitions(), false, 0, InitCL);
+    return runTestHarnessWithCheck(argc, argv, false, 0, InitCL);
 }

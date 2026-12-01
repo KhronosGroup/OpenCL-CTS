@@ -18,11 +18,14 @@
 #include <string>
 #include "harness/errorHelpers.h"
 #include "harness/imageHelpers.h"
+#include "harness/mathHelpers.h"
 #include "harness/os_helpers.h"
 #include <algorithm>
 
 #include "vulkan_test_base.h"
+#ifdef VULKAN_IS_SUPPORTED
 #include "opencl_vulkan_wrapper.hpp"
+#endif
 
 namespace {
 
@@ -30,12 +33,8 @@ namespace {
 #define MAX_2D_IMAGE_WIDTH 1024
 #define MAX_2D_IMAGE_HEIGHT 1024
 #define MAX_2D_IMAGE_ELEMENT_SIZE 16
-#define MAX_2D_IMAGE_MIP_LEVELS 11
-#define MAX_2D_IMAGE_DESCRIPTORS MAX_2D_IMAGES *MAX_2D_IMAGE_MIP_LEVELS
-#define NUM_THREADS_PER_GROUP_X 32
-#define NUM_THREADS_PER_GROUP_Y 32
-#define NUM_BLOCKS(size, blockSize)                                            \
-    (ROUND_UP((size), (blockSize)) / (blockSize))
+#define NUM_THREADS_PER_GROUP_X 16
+#define NUM_THREADS_PER_GROUP_Y 8
 
 #define ASSERT(x)                                                              \
     if (!(x))                                                                  \
@@ -169,6 +168,7 @@ bool memcmp_images(const void *a, const void *b, size_t size,
     }
 }
 
+#ifdef VULKAN_IS_SUPPORTED
 const cl_kernel getKernelType(VulkanFormat format, cl_kernel kernel_float,
                               cl_kernel kernel_signed,
                               cl_kernel kernel_unsigned)
@@ -266,12 +266,13 @@ int run_test_with_two_queue(
     srcBufferPtr = (char *)malloc(maxImage2DSize);
     dstBufferPtr = (char *)malloc(maxImage2DSize);
 
+    const uint32_t numMipLevels = 1;
     VulkanDescriptorSetLayoutBindingList vkDescriptorSetLayoutBindingList;
     vkDescriptorSetLayoutBindingList.addBinding(
         0, VULKAN_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1);
     vkDescriptorSetLayoutBindingList.addBinding(
         1, VULKAN_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-        MAX_2D_IMAGE_MIP_LEVELS * (useSingleImageKernel ? 1 : num2DImages));
+        (useSingleImageKernel ? 1 : num2DImages) * numMipLevels);
     VulkanDescriptorSetLayout vkDescriptorSetLayout(
         vkDevice, vkDescriptorSetLayoutBindingList);
     VulkanPipelineLayout vkPipelineLayout(vkDevice, vkDescriptorSetLayout);
@@ -284,6 +285,8 @@ int run_test_with_two_queue(
     VulkanCommandPool vkCommandPool(vkDevice);
     VulkanCommandBuffer vkCopyCommandBuffer(vkDevice, vkCommandPool);
     VulkanCommandBuffer vkShaderCommandBuffer(vkDevice, vkCommandPool);
+    std::shared_ptr<VulkanFence> vkImageDispatchFence =
+        std::make_shared<VulkanFence>(vkDevice);
     VulkanQueue &vkQueue = vkDevice.getQueue(getVulkanQueueFamily());
 
     VulkanSemaphore vkVk2CLSemaphore(vkDevice, vkExternalSemaphoreHandleType);
@@ -318,16 +321,17 @@ int run_test_with_two_queue(
         VulkanShaderModule vkImage2DShaderModule(vkDevice, vkImage2DShader);
 
         // add shader constant
-        VkSpecializationMapEntry entry;
-        entry.constantID = 0;
-        entry.offset = 0;
-        entry.size = sizeof(uint32_t);
+        const uint32_t numImages = useSingleImageKernel ? 1 : num2DImages;
+        uint32_t specData[2] = { numImages, numMipLevels };
+        VkSpecializationMapEntry entries[2];
+        entries[0] = { 0, 0, sizeof(uint32_t) };
+        entries[1] = { 1, sizeof(uint32_t), sizeof(uint32_t) };
 
         VkSpecializationInfo spec;
-        spec.mapEntryCount = 1;
-        spec.pMapEntries = &entry;
-        spec.dataSize = sizeof(uint32_t);
-        spec.pData = &num2DImages;
+        spec.mapEntryCount = 2;
+        spec.pMapEntries = entries;
+        spec.dataSize = sizeof(specData);
+        spec.pData = &specData;
 
         VulkanComputePipeline vkComputePipeline(
             vkDevice, vkPipelineLayout, vkImage2DShaderModule, "main", &spec);
@@ -345,7 +349,6 @@ int run_test_with_two_queue(
                 if (height > max_height) continue;
                 region[1] = height;
 
-                uint32_t numMipLevels = 1;
                 log_info("Number of mipmap levels: %d\n", numMipLevels);
 
                 magicValue++;
@@ -511,8 +514,9 @@ int run_test_with_two_queue(
 
                         if (!useSingleImageKernel)
                         {
-                            vkDescriptorSet.updateArray(1, num2DImages,
-                                                        vkImage2DViewList);
+                            vkDescriptorSet.updateArray(
+                                1, vkImage2DViewList.size(), vkImage2DViewList);
+
                             vkCopyCommandBuffer.begin();
                             vkCopyCommandBuffer.pipelineBarrier(
                                 (*vkImage2DList), VULKAN_IMAGE_LAYOUT_UNDEFINED,
@@ -538,8 +542,9 @@ int run_test_with_two_queue(
                                 vkComputePipeline, vkPipelineLayout,
                                 vkDescriptorSet);
                             vkShaderCommandBuffer.dispatch(
-                                NUM_BLOCKS(width, NUM_THREADS_PER_GROUP_X),
-                                NUM_BLOCKS(height, NUM_THREADS_PER_GROUP_Y / 2),
+                                div_round_up(width, NUM_THREADS_PER_GROUP_X),
+                                div_round_up(height,
+                                             NUM_THREADS_PER_GROUP_Y / 2),
                                 1);
                             vkShaderCommandBuffer.end();
                         }
@@ -576,15 +581,23 @@ int run_test_with_two_queue(
                                         vkComputePipeline, vkPipelineLayout,
                                         vkDescriptorSet);
                                     vkShaderCommandBuffer.dispatch(
-                                        NUM_BLOCKS(width,
-                                                   NUM_THREADS_PER_GROUP_X),
-                                        NUM_BLOCKS(height,
-                                                   NUM_THREADS_PER_GROUP_Y / 2),
+                                        div_round_up(width,
+                                                     NUM_THREADS_PER_GROUP_X),
+                                        div_round_up(height,
+                                                     NUM_THREADS_PER_GROUP_Y
+                                                         / 2),
                                         1);
                                     vkShaderCommandBuffer.end();
                                     if (i2DIdx < vkImage2DList->size() - 1)
                                     {
-                                        vkQueue.submit(vkShaderCommandBuffer);
+                                        vkQueue.submit(vkShaderCommandBuffer,
+                                                       vkImageDispatchFence);
+                                        // synchronize reusing vkDescriptorSet
+                                        // (VUID-vkUpdateDescriptorSets-None-03047)
+                                        // and vkCopyCommandBuffer
+                                        // (VUID-vkBeginCommandBuffer-commandBuffer-00049).
+                                        vkImageDispatchFence->wait();
+                                        vkImageDispatchFence->reset();
                                     }
                                 }
                             }
@@ -738,11 +751,20 @@ int run_test_with_two_queue(
                                                    "Failed to release images");
 
                             clFinish(cmd_queue2);
-                            err = clCl2VkExternalSemaphore->signal(cmd_queue2);
-                            test_error_and_cleanup(
-                                err, CLEANUP,
-                                "Failed to signal CL semaphore\n");
+
+                            if (iter != innerIterations - 1)
+                            {
+                                vkQueue.waitIdle();
+
+                                err = clCl2VkExternalSemaphore->signal(
+                                    cmd_queue2);
+                                test_error_and_cleanup(
+                                    err, CLEANUP,
+                                    "Failed to signal CL semaphore\n");
+                            }
                         }
+
+                        vkQueue.waitIdle();
 
                         clFinish(cmd_queue2);
                         for (uint32_t i = 0; i < num2DImages; i++)
@@ -815,7 +837,11 @@ int run_test_with_two_queue(
 
         vkImage2DShader.clear();
     }
+
 CLEANUP:
+
+    vkDevice.waitIdle();
+
     if (clVk2CLExternalSemaphore) delete clVk2CLExternalSemaphore;
     if (clCl2VkExternalSemaphore) delete clCl2VkExternalSemaphore;
 
@@ -861,12 +887,13 @@ int run_test_with_one_queue(
     srcBufferPtr = (char *)malloc(maxImage2DSize);
     dstBufferPtr = (char *)malloc(maxImage2DSize);
 
+    const uint32_t numMipLevels = 1;
     VulkanDescriptorSetLayoutBindingList vkDescriptorSetLayoutBindingList;
     vkDescriptorSetLayoutBindingList.addBinding(
         0, VULKAN_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1);
     vkDescriptorSetLayoutBindingList.addBinding(
         1, VULKAN_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-        MAX_2D_IMAGE_MIP_LEVELS * (useSingleImageKernel ? 1 : num2DImages));
+        (useSingleImageKernel ? 1 : num2DImages) * numMipLevels);
     VulkanDescriptorSetLayout vkDescriptorSetLayout(
         vkDevice, vkDescriptorSetLayoutBindingList);
     VulkanPipelineLayout vkPipelineLayout(vkDevice, vkDescriptorSetLayout);
@@ -879,6 +906,8 @@ int run_test_with_one_queue(
     VulkanCommandPool vkCommandPool(vkDevice);
     VulkanCommandBuffer vkCopyCommandBuffer(vkDevice, vkCommandPool);
     VulkanCommandBuffer vkShaderCommandBuffer(vkDevice, vkCommandPool);
+    std::shared_ptr<VulkanFence> vkImageDispatchFence =
+        std::make_shared<VulkanFence>(vkDevice);
     VulkanQueue &vkQueue = vkDevice.getQueue(getVulkanQueueFamily());
 
     VulkanSemaphore vkVk2CLSemaphore(vkDevice, vkExternalSemaphoreHandleType);
@@ -913,16 +942,17 @@ int run_test_with_one_queue(
         VulkanShaderModule vkImage2DShaderModule(vkDevice, vkImage2DShader);
 
         // add shader constant
-        VkSpecializationMapEntry entry;
-        entry.constantID = 0;
-        entry.offset = 0;
-        entry.size = sizeof(uint32_t);
+        const uint32_t numImages = useSingleImageKernel ? 1 : num2DImages;
+        uint32_t specData[2] = { numImages, numMipLevels };
+        VkSpecializationMapEntry entries[2];
+        entries[0] = { 0, 0, sizeof(uint32_t) };
+        entries[1] = { 1, sizeof(uint32_t), sizeof(uint32_t) };
 
         VkSpecializationInfo spec;
-        spec.mapEntryCount = 1;
-        spec.pMapEntries = &entry;
-        spec.dataSize = sizeof(uint32_t);
-        spec.pData = &num2DImages;
+        spec.mapEntryCount = 2;
+        spec.pMapEntries = entries;
+        spec.dataSize = sizeof(specData);
+        spec.pData = &specData;
 
         VulkanComputePipeline vkComputePipeline(
             vkDevice, vkPipelineLayout, vkImage2DShaderModule, "main", &spec);
@@ -940,7 +970,6 @@ int run_test_with_one_queue(
                 if (height > max_height) continue;
                 region[1] = height;
 
-                uint32_t numMipLevels = 1;
                 log_info("Number of mipmap levels: %d\n", numMipLevels);
 
                 magicValue++;
@@ -1112,8 +1141,8 @@ int run_test_with_one_queue(
 
                         if (!useSingleImageKernel)
                         {
-                            vkDescriptorSet.updateArray(1, num_2D_image,
-                                                        vkImage2DViewList);
+                            vkDescriptorSet.updateArray(
+                                1, vkImage2DViewList.size(), vkImage2DViewList);
                             vkCopyCommandBuffer.begin();
                             vkCopyCommandBuffer.pipelineBarrier(
                                 *vkImage2DList, VULKAN_IMAGE_LAYOUT_UNDEFINED,
@@ -1139,8 +1168,9 @@ int run_test_with_one_queue(
                                 vkComputePipeline, vkPipelineLayout,
                                 vkDescriptorSet);
                             vkShaderCommandBuffer.dispatch(
-                                NUM_BLOCKS(width, NUM_THREADS_PER_GROUP_X),
-                                NUM_BLOCKS(height, NUM_THREADS_PER_GROUP_Y / 2),
+                                div_round_up(width, NUM_THREADS_PER_GROUP_X),
+                                div_round_up(height,
+                                             NUM_THREADS_PER_GROUP_Y / 2),
                                 1);
                             vkShaderCommandBuffer.end();
                         }
@@ -1177,15 +1207,23 @@ int run_test_with_one_queue(
                                         vkComputePipeline, vkPipelineLayout,
                                         vkDescriptorSet);
                                     vkShaderCommandBuffer.dispatch(
-                                        NUM_BLOCKS(width,
-                                                   NUM_THREADS_PER_GROUP_X),
-                                        NUM_BLOCKS(height,
-                                                   NUM_THREADS_PER_GROUP_Y / 2),
+                                        div_round_up(width,
+                                                     NUM_THREADS_PER_GROUP_X),
+                                        div_round_up(height,
+                                                     NUM_THREADS_PER_GROUP_Y
+                                                         / 2),
                                         1);
                                     vkShaderCommandBuffer.end();
                                     if (i2DIdx < vkImage2DList->size() - 1)
                                     {
-                                        vkQueue.submit(vkShaderCommandBuffer);
+                                        vkQueue.submit(vkShaderCommandBuffer,
+                                                       vkImageDispatchFence);
+                                        // synchronize reusing vkDescriptorSet
+                                        // (VUID-vkUpdateDescriptorSets-None-03047)
+                                        // and vkCopyCommandBuffer
+                                        // (VUID-vkBeginCommandBuffer-commandBuffer-00049).
+                                        vkImageDispatchFence->wait();
+                                        vkImageDispatchFence->reset();
                                     }
                                 }
                             }
@@ -1274,11 +1312,19 @@ int run_test_with_one_queue(
                             test_error_and_cleanup(err, CLEANUP,
                                                    "Failed to release images");
 
-                            err = clCl2VkExternalSemaphore->signal(cmd_queue1);
-                            test_error_and_cleanup(
-                                err, CLEANUP,
-                                "Failed to signal CL semaphore\n");
+                            if (iter != innerIterations - 1)
+                            {
+                                vkQueue.waitIdle();
+
+                                err = clCl2VkExternalSemaphore->signal(
+                                    cmd_queue1);
+                                test_error_and_cleanup(
+                                    err, CLEANUP,
+                                    "Failed to signal CL semaphore\n");
+                            }
                         }
+
+                        vkQueue.waitIdle();
 
                         for (uint32_t i = 0; i < num2DImages; i++)
                         {
@@ -1347,7 +1393,11 @@ int run_test_with_one_queue(
         }
         vkImage2DShader.clear();
     }
+
 CLEANUP:
+
+    vkDevice.waitIdle();
+
     if (clVk2CLExternalSemaphore) delete clVk2CLExternalSemaphore;
     if (clCl2VkExternalSemaphore) delete clCl2VkExternalSemaphore;
 
@@ -1355,6 +1405,7 @@ CLEANUP:
     if (dstBufferPtr) free(dstBufferPtr);
     return err;
 }
+#endif
 
 struct ImageCommonTest : public VulkanTestBase
 {
@@ -1363,6 +1414,7 @@ struct ImageCommonTest : public VulkanTestBase
         : VulkanTestBase(device, context, queue, nelems)
     {}
 
+#ifdef VULKAN_IS_SUPPORTED
     int test_image_common()
     {
         cl_int err = CL_SUCCESS;
@@ -1517,8 +1569,16 @@ struct ImageCommonTest : public VulkanTestBase
 
         return err;
     }
+#endif
 
-    cl_int Run() override { return test_image_common(); }
+    cl_int Run() override
+    {
+#ifdef VULKAN_IS_SUPPORTED
+        return test_image_common();
+#else
+        return TEST_FAIL;
+#endif
+    }
 };
 
 } // anonymous namespace

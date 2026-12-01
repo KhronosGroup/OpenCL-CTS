@@ -418,6 +418,11 @@ cl_program makePrintfProgram(cl_kernel* kernel_ptr, const cl_context context,
             == 0)
             strcpy(extension,
                    "#pragma OPENCL EXTENSION cl_khr_fp16 : enable\n");
+        else if (strcmp(allTestCase[testId]->_genParameters[testNum].dataType,
+                        "double")
+                 == 0)
+            strcpy(extension,
+                   "#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n");
 
         // Program Source code for vector
         const char* sourceVec[] = {
@@ -745,12 +750,15 @@ int doTest(cl_command_queue queue, cl_context context,
 
             if (!is_vector_type_supported("double", "cl_khr_fp64")) continue;
 
-            // Long support for varible type
-            if (!strcmp(allTestCase[testId]->_genParameters[testNum].dataType,
-                        "long")
+            // Skip unsupported 64-bit integer vector types.
+            if ((!strcmp(allTestCase[testId]->_genParameters[testNum].dataType,
+                         "long")
+                 || !strcmp(
+                     allTestCase[testId]->_genParameters[testNum].dataType,
+                     "ulong"))
                 && !isLongSupported(device))
             {
-                log_info("Long is not supported, test not run.\n");
+                log_info("64-bit integers are not supported, test not run.\n");
                 s_test_skip++;
                 s_test_cnt++;
                 continue;
@@ -1054,14 +1062,56 @@ REGISTER_TEST(buffer_size)
     return TEST_PASS;
 }
 
+REGISTER_TEST(return_value)
+{
+    static const char* kernel_source = R"(
+__kernel void test_printf_return(__global int *result)
+{
+    result[0] = printf("printf return value test\n");
+}
+)";
+
+    cl_int err = CL_SUCCESS;
+    clProgramWrapper program;
+    clKernelWrapper kernel;
+    clMemWrapper result_buffer;
+
+    err = create_single_kernel_helper(gContext, &program, &kernel, 1,
+                                      &kernel_source, "test_printf_return");
+    test_error(err, "create_single_kernel_helper failed");
+
+    result_buffer =
+        clCreateBuffer(gContext, CL_MEM_WRITE_ONLY, sizeof(cl_int), NULL, &err);
+    test_error(err, "clCreateBuffer failed");
+
+    err = clSetKernelArg(kernel, 0, sizeof(cl_mem), &result_buffer);
+    test_error(err, "clSetKernelArg failed");
+
+    const size_t global_work_size = 1;
+    err = clEnqueueNDRangeKernel(gQueue, kernel, 1, NULL, &global_work_size,
+                                 NULL, 0, NULL, NULL);
+    test_error(err, "clEnqueueNDRangeKernel failed");
+
+    cl_int result = -1;
+    err = clEnqueueReadBuffer(gQueue, result_buffer, CL_TRUE, 0, sizeof(result),
+                              &result, 0, NULL, NULL);
+    test_error(err, "clEnqueueReadBuffer failed");
+
+    if (result != 0)
+    {
+        log_error("printf returned %d, expected 0\n", result);
+        return TEST_FAIL;
+    }
+
+    return TEST_PASS;
+}
+
 //-----------------------------------------
 // main
 //-----------------------------------------
 int main(int argc, const char* argv[])
 {
-    int err = runTestHarnessWithCheck(
-        argc, argv, test_registry::getInstance().num_tests(),
-        test_registry::getInstance().definitions(), true, 0, InitCL);
+    int err = runTestHarnessWithCheck(argc, argv, true, 0, InitCL);
 
     if (gQueue)
     {

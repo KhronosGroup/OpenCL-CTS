@@ -14,6 +14,7 @@
 // limitations under the License.
 //
 #include "harness/testHarness.h"
+
 #include "harness/kernelHelpers.h"
 #include "harness/typeWrappers.h"
 #include "harness/conversions.h"
@@ -22,7 +23,6 @@
 #include "host_atomics.h"
 
 #include <algorithm>
-#include <numeric>
 #include <sstream>
 #include <vector>
 
@@ -58,9 +58,7 @@ public:
             == TEST_SKIPPED_ITSELF)
             return 0; // skip test - not applicable
 
-        if (CBasicTestMemOrderScope<HostAtomicType, HostDataType>::DataType()
-                ._type
-            == TYPE_ATOMIC_HALF)
+        if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
         {
             if (LocalMemory()
                 && (gHalfAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_LOAD_STORE_EXT)
@@ -347,9 +345,7 @@ public:
             == TEST_SKIPPED_ITSELF)
             return 0; // skip test - not applicable
 
-        if (CBasicTestMemOrderScope<HostAtomicType, HostDataType>::DataType()
-                ._type
-            == TYPE_ATOMIC_HALF)
+        if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
         {
             if (LocalMemory()
                 && (gHalfAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_LOAD_STORE_EXT)
@@ -523,15 +519,19 @@ public:
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::Iterations;
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::IterationsStr;
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::LocalMemory;
+    using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::DeviceThreads;
+    using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::MaxHostThreads;
     CBasicTestExchange(TExplicitAtomicType dataType, bool useSVM)
         : CBasicTestMemOrderScope<HostAtomicType, HostDataType>(dataType,
                                                                 useSVM)
+    {}
+    int ExecuteSingleTest(cl_device_id deviceID, cl_context context,
+                          cl_command_queue queue) override
     {
-        StartValue(1234);
-    }
-    virtual int ExecuteSingleTest(cl_device_id deviceID, cl_context context,
-                                  cl_command_queue queue)
-    {
+        cl_uint threadCount = DeviceThreads() + MaxHostThreads();
+        // The start value must be outside of tid range [0, threadCount],
+        // otherwise VerifyRefs validation could fail.
+        StartValue(static_cast<HostDataType>(threadCount + 1));
         if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
         {
             if (LocalMemory()
@@ -549,7 +549,7 @@ public:
             HostAtomicType, HostDataType>::ExecuteSingleTest(deviceID, context,
                                                              queue);
     }
-    virtual std::string ProgramCore()
+    std::string ProgramCore() override
     {
         std::string memoryOrderScope = MemoryOrderScopeStr();
         std::string postfix(memoryOrderScope.empty() ? "" : "_explicit");
@@ -564,9 +564,9 @@ public:
             + ");\n";
     }
 
-    virtual void HostFunction(cl_uint tid, cl_uint threadCount,
-                              volatile HostAtomicType *destMemory,
-                              HostDataType *oldValues)
+    void HostFunction(cl_uint tid, cl_uint threadCount,
+                      volatile HostAtomicType *destMemory,
+                      HostDataType *oldValues) override
     {
         oldValues[tid] = host_atomic_exchange(&destMemory[0], (HostDataType)tid,
                                               MemoryOrder());
@@ -574,9 +574,8 @@ public:
             oldValues[tid] = host_atomic_exchange(
                 &destMemory[0], oldValues[tid], MemoryOrder());
     }
-    virtual bool VerifyRefs(bool &correct, cl_uint threadCount,
-                            HostDataType *refValues,
-                            HostAtomicType *finalValues)
+    bool VerifyRefs(bool &correct, cl_uint threadCount, HostDataType *refValues,
+                    HostAtomicType *finalValues) override
     {
         OldValueCheck(
             Iterations() % 2
@@ -750,16 +749,23 @@ public:
     using CBasicTestMemOrder2Scope<HostAtomicType, HostDataType>::Iterations;
     using CBasicTestMemOrder2Scope<HostAtomicType, HostDataType>::IterationsStr;
     using CBasicTest<HostAtomicType, HostDataType>::CheckCapabilities;
+    using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::DeviceThreads;
+    using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::MaxHostThreads;
     CBasicTestCompareStrong(TExplicitAtomicType dataType, bool useSVM)
         : CBasicTestMemOrder2Scope<HostAtomicType, HostDataType>(dataType,
                                                                  useSVM)
     {
-        StartValue(123456);
         OldValueCheck(false);
     }
-    virtual int ExecuteSingleTest(cl_device_id deviceID, cl_context context,
-                                  cl_command_queue queue)
+    int ExecuteSingleTest(cl_device_id deviceID, cl_context context,
+                          cl_command_queue queue) override
     {
+        cl_uint threadCount = DeviceThreads() + MaxHostThreads();
+        // The start value must be outside of tid range [0, threadCount] and
+        // must not match the error markers threadCount and threadCount + 1
+        // (mark unexpected success), see ProgramCore method below.
+        StartValue(static_cast<HostDataType>(threadCount + 2));
+
         if (MemoryOrder2() == MEMORY_ORDER_RELEASE
             || MemoryOrder2() == MEMORY_ORDER_ACQ_REL)
             return 0; // not allowed as 'failure' argument
@@ -781,7 +787,7 @@ public:
             HostAtomicType, HostDataType>::ExecuteSingleTest(deviceID, context,
                                                              queue);
     }
-    virtual std::string ProgramCore()
+    std::string ProgramCore() override
     {
         std::string memoryOrderScope = MemoryOrderScope();
         std::string postfix(memoryOrderScope.empty() ? "" : "_explicit");
@@ -824,9 +830,9 @@ public:
               "    }\n"
               "  }\n";
     }
-    virtual void HostFunction(cl_uint tid, cl_uint threadCount,
-                              volatile HostAtomicType *destMemory,
-                              HostDataType *oldValues)
+    void HostFunction(cl_uint tid, cl_uint threadCount,
+                      volatile HostAtomicType *destMemory,
+                      HostDataType *oldValues) override
     {
         HostDataType expected = (HostDataType)StartValue(), previous;
         oldValues[tid] = (HostDataType)tid;
@@ -847,9 +853,8 @@ public:
             }
         }
     }
-    virtual bool VerifyRefs(bool &correct, cl_uint threadCount,
-                            HostDataType *refValues,
-                            HostAtomicType *finalValues)
+    bool VerifyRefs(bool &correct, cl_uint threadCount, HostDataType *refValues,
+                    HostAtomicType *finalValues) override
     {
         correct = true;
         /* We are expecting values from 0 to size-1 and initial value from
@@ -1120,23 +1125,6 @@ REGISTER_TEST(svm_atomic_compare_exchange_weak)
                                                      num_elements, true);
 }
 
-template <typename T> double kahan_sum(const std::vector<T> &nums)
-{
-    return 0.0;
-}
-template <> double kahan_sum<double>(const std::vector<double> &nums)
-{
-    double sum = 0.0;
-    double compensation = 0.0;
-    for (double num : nums)
-    {
-        double y = num - compensation;
-        double t = sum + y;
-        compensation = (t - sum) - y;
-        sum = t;
-    }
-    return sum;
-}
 template <typename HostAtomicType, typename HostDataType>
 class CBasicTestFetchAdd
     : public CBasicTestMemOrderScope<HostAtomicType, HostDataType> {
@@ -1191,52 +1179,20 @@ public:
                 memcpy(startRefValues, ref_vals.data(),
                        sizeof(HostDataType) * ref_vals.size());
 
-                // Estimate highest possible summation error for given set.
-                std::vector<HostDataType> sums;
-                std::sort(ref_vals.begin(), ref_vals.end());
-
-                sums.push_back(std::accumulate(ref_vals.begin(), ref_vals.end(),
-                                               static_cast<HostDataType>(0.f)));
-
-                sums.push_back(std::accumulate(ref_vals.rbegin(),
-                                               ref_vals.rend(),
-                                               static_cast<HostDataType>(0.f)));
-
-                std::sort(ref_vals.begin(), ref_vals.end(),
-                          [](HostDataType a, HostDataType b) {
-                              return std::abs(a) < std::abs(b);
-                          });
-
-                double precise = 0.0;
-                if constexpr (std::is_same_v<HostDataType, HOST_DOUBLE>)
-                    precise = kahan_sum(ref_vals);
-                else
-                    for (auto elem : ref_vals) precise += double(elem);
-
-                sums.push_back(precise);
-
-                sums.push_back(std::accumulate(ref_vals.begin(), ref_vals.end(),
-                                               static_cast<HostDataType>(0.f)));
-
-                sums.push_back(std::accumulate(ref_vals.rbegin(),
-                                               ref_vals.rend(),
-                                               static_cast<HostDataType>(0.f)));
-
-                std::sort(sums.begin(), sums.end());
-                assert(std::all_of(sums.begin(), sums.end(),
-                                   [](const HostDataType &val) {
-                                       return std::isfinite(
-                                           static_cast<double>(val));
-                                   })
-                       && "Infinite summation value detected!");
-                max_error = std::abs(sums.front() - sums.back());
+                double abs_sum = 0;
+                for (auto elem : ref_vals)
+                    abs_sum += std::abs(static_cast<double>(elem));
+                // Higham, N. J. (2002). Accuracy and Stability of Numerical
+                // Algorithms (2nd ed.), Chapter 4: Summation, Section 2:
+                // Error Analysis (worst case error summation)
+                double eps = std::is_same_v<HostDataType, HOST_HALF>
+                    ? CL_HALF_EPSILON
+                    : std::is_same_v<HostDataType, HOST_FLOAT> ? CL_FLT_EPSILON
+                                                               : CL_DBL_EPSILON;
+                max_error = (threadCount - 1) * eps * abs_sum;
 
                 log_info("Max allowed error for %u elements: %.10f\n",
                          threadCount, max_error);
-
-                // restore unsorted order
-                memcpy(ref_vals.data(), startRefValues,
-                       sizeof(HostDataType) * ref_vals.size());
             }
             else
             {
@@ -1504,10 +1460,7 @@ protected:
     bool GenerateRefs(cl_uint threadCount, HostDataType *startRefValues,
                       MTdata d) override
     {
-        if constexpr (
-            std::is_same_v<
-                HostDataType,
-                HOST_HALF> || std::is_same_v<HostDataType, HOST_DOUBLE> || std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             if (threadCount > ref_vals.size())
             {
@@ -1578,10 +1531,7 @@ public:
         std::string memoryOrderScope = MemoryOrderScopeStr();
         std::string postfix(memoryOrderScope.empty() ? "" : "_explicit");
 
-        if constexpr (
-            std::is_same_v<
-                HostDataType,
-                HOST_HALF> || std::is_same_v<HostDataType, HOST_DOUBLE> || std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             // The start_value variable (set by StartValue) is used
             // as a divisor of the thread index when selecting the operand for
@@ -1607,10 +1557,7 @@ public:
                       volatile HostAtomicType *destMemory,
                       HostDataType *oldValues) override
     {
-        if constexpr (
-            std::is_same_v<
-                HostDataType,
-                HOST_HALF> || std::is_same_v<HostDataType, HOST_DOUBLE> || std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             const auto &spec_vals = GetSpecialValues();
             host_atomic_store(&destMemory[tid], (HostDataType)oldValues[tid],
@@ -1625,7 +1572,6 @@ public:
                        HostDataType *startRefValues,
                        cl_uint whichDestValue) override
     {
-        expected = StartValue();
         if constexpr (
             std::is_same_v<
                 HostDataType,
@@ -1654,6 +1600,8 @@ public:
     {
         if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
         {
+            if (IsHalfNaN(testValues[whichDestValue]) && IsHalfNaN(expected))
+                return false;
             return static_cast<cl_half>(expected) != testValues[whichDestValue];
         }
         else
@@ -1684,10 +1632,7 @@ public:
                     == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gDoubleFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
@@ -1702,10 +1647,7 @@ public:
                 && (gFloatAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT) == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gFloatFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
@@ -1722,10 +1664,7 @@ public:
                 && (gHalfAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT) == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gHalfFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
@@ -1736,10 +1675,7 @@ public:
     }
     cl_uint NumResults(cl_uint threadCount, cl_device_id deviceID) override
     {
-        if constexpr (
-            std::is_same_v<
-                HostDataType,
-                HOST_HALF> || std::is_same_v<HostDataType, HOST_DOUBLE> || std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             return threadCount;
         }
@@ -1867,23 +1803,6 @@ REGISTER_TEST(svm_atomic_fetch_add)
                                          true);
 }
 
-template <typename T> double kahan_sub(const std::vector<T> &nums)
-{
-    return 0.0;
-}
-template <> double kahan_sub<double>(const std::vector<double> &nums)
-{
-    double sum = 0.0;
-    double compensation = 0.0;
-    for (double num : nums)
-    {
-        double y = -num - compensation;
-        double t = sum + y;
-        compensation = (t - sum) - y;
-        sum = t;
-    }
-    return sum;
-}
 template <typename HostAtomicType, typename HostDataType>
 class CBasicTestFetchSub
     : public CBasicTestMemOrderScope<HostAtomicType, HostDataType> {
@@ -1919,13 +1838,6 @@ public:
             }
         }
     }
-    template <typename Iterator>
-    HostDataType subtract(Iterator begin, Iterator end)
-    {
-        HostDataType res = 0;
-        for (auto it = begin; it != end; ++it) res = res - *it;
-        return res;
-    }
     bool GenerateRefs(cl_uint threadCount, HostDataType *startRefValues,
                       MTdata d) override
     {
@@ -1942,42 +1854,20 @@ public:
                 memcpy(startRefValues, ref_vals.data(),
                        sizeof(HostDataType) * ref_vals.size());
 
-                // Estimate highest possible subtraction error for given set.
-                std::vector<HostDataType> sums;
-                std::sort(ref_vals.begin(), ref_vals.end());
-                sums.push_back(subtract(ref_vals.begin(), ref_vals.end()));
-                sums.push_back(subtract(ref_vals.rbegin(), ref_vals.rend()));
-
-                std::sort(ref_vals.begin(), ref_vals.end(),
-                          [](HostDataType a, HostDataType b) {
-                              return std::abs(a) < std::abs(b);
-                          });
-
-                double precise = 0.0;
-                if constexpr (std::is_same_v<HostDataType, HOST_DOUBLE>)
-                    precise = kahan_sub(ref_vals);
-                else
-                    for (auto elem : ref_vals) precise += double(elem);
-                sums.push_back(precise);
-
-                sums.push_back(subtract(ref_vals.begin(), ref_vals.end()));
-                sums.push_back(subtract(ref_vals.rbegin(), ref_vals.rend()));
-
-                std::sort(sums.begin(), sums.end());
-                assert(std::all_of(sums.begin(), sums.end(),
-                                   [](const HostDataType &val) {
-                                       return std::isfinite(
-                                           static_cast<double>(val));
-                                   })
-                       && "Infinite subtraction value detected!");
-                max_error = std::abs(sums.front() - sums.back());
+                double abs_sum = 0;
+                for (auto elem : ref_vals)
+                    abs_sum += std::abs(static_cast<double>(elem));
+                // Higham, N. J. (2002). Accuracy and Stability of Numerical
+                // Algorithms (2nd ed.), Chapter 4: Summation, Section 2:
+                // Error Analysis (worst case error summation)
+                double eps = std::is_same_v<HostDataType, HOST_HALF>
+                    ? CL_HALF_EPSILON
+                    : std::is_same_v<HostDataType, HOST_FLOAT> ? CL_FLT_EPSILON
+                                                               : CL_DBL_EPSILON;
+                max_error = (threadCount - 1) * eps * abs_sum;
 
                 log_info("Max allowed error for %u elements: %.10f\n",
                          threadCount, max_error);
-
-                // restore unsorted order
-                memcpy(ref_vals.data(), startRefValues,
-                       sizeof(HostDataType) * ref_vals.size());
             }
             else
             {
@@ -2074,7 +1964,7 @@ public:
     bool VerifyRefs(bool &correct, cl_uint threadCount, HostDataType *refValues,
                     HostAtomicType *finalValues) override
     {
-        if (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             correct = true;
             for (cl_uint i = 1; i < threadCount; i++)
@@ -2156,14 +2046,26 @@ public:
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::StartValue;
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::DataType;
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::LocalMemory;
+    using CBasicTestMemOrderScope<HostAtomicType,
+                                  HostDataType>::DeclaredInProgram;
     CBasicTestFetchSubSpecialFloats(TExplicitAtomicType dataType, bool useSVM)
         : CBasicTestFetchSpecialFloats<HostAtomicType, HostDataType>(dataType,
                                                                      useSVM)
     {
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (
+            std::is_same_v<
+                HostDataType,
+                HOST_FLOAT> || std::is_same_v<HostDataType, HOST_DOUBLE>)
         {
             const auto &spec_vals = GetSpecialValues();
             StartValue(spec_vals.size());
+            CBasicTestMemOrderScope<HostAtomicType,
+                                    HostDataType>::OldValueCheck(false);
+        }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            const auto &spec_vals = GetSpecialValues();
+            StartValue(cl_half_from_float(spec_vals.size(), gHalfRoundingMode));
             CBasicTestMemOrderScope<HostAtomicType,
                                     HostDataType>::OldValueCheck(false);
         }
@@ -2173,7 +2075,7 @@ public:
         std::string memoryOrderScope = MemoryOrderScopeStr();
         std::string postfix(memoryOrderScope.empty() ? "" : "_explicit");
 
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             return std::string(DataType().AddSubOperandTypeName())
                 + " start_value = atomic_load_explicit(destMemory+tid, "
@@ -2191,7 +2093,7 @@ public:
                       volatile HostAtomicType *destMemory,
                       HostDataType *oldValues) override
     {
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             const auto &spec_vals = GetSpecialValues();
             host_atomic_store(&destMemory[tid], (HostDataType)oldValues[tid],
@@ -2205,11 +2107,23 @@ public:
                        HostDataType *startRefValues,
                        cl_uint whichDestValue) override
     {
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (
+            std::is_same_v<
+                HostDataType,
+                HOST_FLOAT> || std::is_same_v<HostDataType, HOST_DOUBLE>)
         {
             const auto &spec_vals = GetSpecialValues();
             expected = startRefValues[whichDestValue]
                 - startRefValues[whichDestValue / spec_vals.size()];
+        }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            const auto &spec_vals = GetSpecialValues();
+            expected = cl_half_from_float(
+                cl_half_to_float(startRefValues[whichDestValue])
+                    - cl_half_to_float(
+                        startRefValues[whichDestValue / spec_vals.size()]),
+                gHalfRoundingMode);
         }
 
         return true;
@@ -2220,10 +2134,19 @@ public:
                              const std::vector<HostDataType> &startRefValues,
                              cl_uint whichDestValue) override
     {
-        if (std::isnan(testValues[whichDestValue]) && std::isnan(expected))
-            return false;
+        if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            if (IsHalfNaN(testValues[whichDestValue]) && IsHalfNaN(expected))
+                return false;
+            return static_cast<cl_half>(expected) != testValues[whichDestValue];
+        }
         else
-            return expected != testValues[whichDestValue];
+        {
+            if (std::isnan(testValues[whichDestValue]) && std::isnan(expected))
+                return false;
+            else
+                return expected != testValues[whichDestValue];
+        }
     }
     int ExecuteSingleTest(cl_device_id deviceID, cl_context context,
                           cl_command_queue queue) override
@@ -2238,21 +2161,50 @@ public:
                 && (gFloatAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT) == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gFloatFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
         }
+        else if constexpr (std::is_same_v<HostDataType, HOST_DOUBLE>)
+        {
+            if (LocalMemory()
+                && (gDoubleAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_ADD_EXT) == 0)
+                return 0; // skip test - not applicable
+
+            if (!LocalMemory()
+                && (gDoubleAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT)
+                    == 0)
+                return 0;
+
+            if (!LocalMemory() && DeclaredInProgram())
+            {
+                if ((gDoubleFPConfig & CL_FP_INF_NAN) == 0) return 0;
+            }
+        }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            if (LocalMemory()
+                && (gHalfAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_ADD_EXT) == 0)
+                return 0; // skip test - not applicable
+
+            if (!LocalMemory()
+                && (gHalfAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_ADD_EXT) == 0)
+                return 0;
+
+            if (!LocalMemory() && DeclaredInProgram())
+            {
+                if ((gHalfFPConfig & CL_FP_INF_NAN) == 0) return 0;
+            }
+        }
+
         return CBasicTestMemOrderScope<
             HostAtomicType, HostDataType>::ExecuteSingleTest(deviceID, context,
                                                              queue);
     }
     cl_uint NumResults(cl_uint threadCount, cl_device_id deviceID) override
     {
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             return threadCount;
         }
@@ -2261,7 +2213,6 @@ public:
                                                                  deviceID);
     }
 };
-
 static int test_atomic_fetch_sub_generic(cl_device_id deviceID,
                                          cl_context context,
                                          cl_command_queue queue,
@@ -2287,6 +2238,18 @@ static int test_atomic_fetch_sub_generic(cl_device_id deviceID,
 
     if (gFloatAtomicsSupported)
     {
+        CBasicTestFetchSubSpecialFloats<HOST_ATOMIC_DOUBLE, HOST_DOUBLE>
+            test_spec_double(TYPE_ATOMIC_DOUBLE, useSVM);
+        EXECUTE_TEST(
+            error,
+            test_spec_double.Execute(deviceID, context, queue, num_elements));
+
+        CBasicTestFetchSubSpecialFloats<HOST_ATOMIC_HALF, HOST_HALF>
+            test_spec_half(TYPE_ATOMIC_HALF, useSVM);
+        EXECUTE_TEST(
+            error,
+            test_spec_half.Execute(deviceID, context, queue, num_elements));
+
         CBasicTestFetchSubSpecialFloats<HOST_ATOMIC_FLOAT, HOST_FLOAT>
             test_spec_float(TYPE_ATOMIC_FLOAT, useSVM);
         EXECUTE_TEST(
@@ -3389,6 +3352,8 @@ public:
     using CBasicTestMemOrderScope<HostAtomicType,
                                   HostDataType>::MemoryOrderScopeStr;
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::LocalMemory;
+    using CBasicTestMemOrderScope<HostAtomicType,
+                                  HostDataType>::DeclaredInProgram;
     CBasicTestFetchMinSpecialFloats(TExplicitAtomicType dataType, bool useSVM)
         : CBasicTestFetchSpecialFloats<HostAtomicType, HostDataType>(dataType,
                                                                      useSVM)
@@ -3443,10 +3408,7 @@ public:
                       volatile HostAtomicType *destMemory,
                       HostDataType *oldValues) override
     {
-        if constexpr (
-            std::is_same_v<
-                HostDataType,
-                HOST_HALF> || std::is_same_v<HostDataType, HOST_DOUBLE> || std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             const auto &spec_vals = GetSpecialValues();
             host_atomic_store(&destMemory[tid], (HostDataType)oldValues[tid],
@@ -3532,55 +3494,11 @@ public:
                 // min(x, sNaN) = min(sNaN, x) = NaN or x, and
                 // min(NaN, sNaN) = min(sNaN, NaN) = NaN
                 if (std::isnan(testValues[whichDestValue])
-                    && std::isnan(expected))
+                    || testValues[whichDestValue]
+                        == startRefValues[whichDestValue]
+                    || testValues[whichDestValue]
+                        == startRefValues[whichDestValue / spec_vals.size()])
                     return false;
-
-                const auto &spec_vals = GetSpecialValues();
-                // special cases
-                // min(-0, +0) = min(+0, -0) = +0 or -0,
-                if (((startRefValues[whichDestValue] == -0.f)
-                     && (startRefValues[whichDestValue / spec_vals.size()]
-                         == 0.f))
-                    || ((startRefValues[whichDestValue] == 0.f)
-                        && (startRefValues[whichDestValue / spec_vals.size()]
-                            == -0.f)))
-                    return false;
-                else if (is_qnan(
-                             startRefValues[whichDestValue / spec_vals.size()])
-                         || is_qnan(startRefValues[whichDestValue]))
-                {
-                    // min(qNaN, qNaN) = qNaN,
-                    if (is_qnan(
-                            startRefValues[whichDestValue / spec_vals.size()])
-                        && is_qnan(startRefValues[whichDestValue]))
-                        return !is_qnan(testValues[whichDestValue]);
-                    // min(x, qNaN) = min(qNaN, x) = x,
-                    else if (is_qnan(startRefValues[whichDestValue
-                                                    / spec_vals.size()]))
-                        return std::isnan(testValues[whichDestValue])
-                            || testValues[whichDestValue]
-                            != startRefValues[whichDestValue]; // NaN != NaN
-                                                               // always true
-                    else
-                        return std::isnan(testValues[whichDestValue])
-                            || testValues[whichDestValue]
-                            != startRefValues[whichDestValue
-                                              / spec_vals.size()];
-                }
-                else if (is_snan(
-                             startRefValues[whichDestValue / spec_vals.size()])
-                         || is_snan(startRefValues[whichDestValue]))
-                {
-                    // min(x, sNaN) = min(sNaN, x) = NaN or x, and
-                    // min(NaN, sNaN) = min(sNaN, NaN) = NaN
-                    if (std::isnan(testValues[whichDestValue])
-                        || testValues[whichDestValue]
-                            == startRefValues[whichDestValue]
-                        || testValues[whichDestValue]
-                            == startRefValues[whichDestValue
-                                              / spec_vals.size()])
-                        return false;
-                }
             }
         }
         else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
@@ -3676,12 +3594,9 @@ public:
                     == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
-                if ((gDoubleAtomicCaps & CL_FP_INF_NAN) == 0) return 0;
+                if ((gDoubleFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
         }
         else if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
@@ -3696,10 +3611,7 @@ public:
                     == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gFloatFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
@@ -3716,10 +3628,7 @@ public:
                     == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gHalfFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
@@ -3888,10 +3797,7 @@ public:
     {
         std::string memoryOrderScope = MemoryOrderScopeStr();
         std::string postfix(memoryOrderScope.empty() ? "" : "_explicit");
-        if constexpr (
-            std::is_same_v<
-                HostDataType,
-                HOST_HALF> || std::is_same_v<HostDataType, HOST_FLOAT> || std::is_same_v<HostDataType, HOST_DOUBLE>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             return "  atomic_fetch_max" + postfix
                 + "(&destMemory[0], oldValues[tid] " + memoryOrderScope + ");\n"
@@ -4080,6 +3986,8 @@ public:
     using CBasicTestMemOrderScope<HostAtomicType,
                                   HostDataType>::MemoryOrderScopeStr;
     using CBasicTestMemOrderScope<HostAtomicType, HostDataType>::LocalMemory;
+    using CBasicTestMemOrderScope<HostAtomicType,
+                                  HostDataType>::DeclaredInProgram;
     CBasicTestFetchMaxSpecialFloats(TExplicitAtomicType dataType, bool useSVM)
         : CBasicTestFetchSpecialFloats<HostAtomicType, HostDataType>(dataType,
                                                                      useSVM)
@@ -4090,10 +3998,20 @@ public:
         // This enables repeated max operations arranged so that every
         // special value is added to every other one ("all-to-all").
 
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (
+            std::is_same_v<
+                HostDataType,
+                HOST_FLOAT> || std::is_same_v<HostDataType, HOST_DOUBLE>)
         {
             const auto &spec_vals = GetSpecialValues();
             StartValue(spec_vals.size());
+            CBasicTestMemOrderScope<HostAtomicType,
+                                    HostDataType>::OldValueCheck(false);
+        }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            const auto &spec_vals = GetSpecialValues();
+            StartValue(cl_half_from_float(spec_vals.size(), gHalfRoundingMode));
             CBasicTestMemOrderScope<HostAtomicType,
                                     HostDataType>::OldValueCheck(false);
         }
@@ -4136,12 +4054,23 @@ public:
                        cl_uint whichDestValue) override
     {
         expected = StartValue();
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (
+            std::is_same_v<
+                HostDataType,
+                HOST_FLOAT> || std::is_same_v<HostDataType, HOST_DOUBLE>)
         {
             const auto &spec_vals = GetSpecialValues();
             expected =
                 std::max(startRefValues[whichDestValue],
                          startRefValues[whichDestValue / spec_vals.size()]);
+        }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            const auto &spec_vals = GetSpecialValues();
+            expected = std::max(
+                static_cast<float>(startRefValues[whichDestValue]),
+                static_cast<float>(
+                    startRefValues[whichDestValue / spec_vals.size()]));
         }
         return true;
     }
@@ -4150,7 +4079,11 @@ public:
                              const std::vector<HostDataType> &startRefValues,
                              cl_uint whichDestValue) override
     {
-        if (testValues[whichDestValue] != expected)
+
+        if constexpr (
+            std::is_same_v<
+                HostDataType,
+                HOST_DOUBLE> || std::is_same_v<HostDataType, HOST_FLOAT>)
         {
             // Accept any NaN when any NaN is expected: IEEE 754 allows quieting
             // sNaN to qNaN during min/max, so NaN payload type is not required.
@@ -4199,6 +4132,77 @@ public:
             }
             return testValues[whichDestValue] != expected;
         }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            if (static_cast<cl_half>(expected)
+                != static_cast<cl_half>(testValues[whichDestValue]))
+            {
+                // Accept any NaN when any NaN is expected: IEEE 754 allows
+                // quieting sNaN to qNaN during min/max, so NaN payload type is
+                // not required.
+                if (IsHalfNaN(testValues[whichDestValue])
+                    && IsHalfNaN(expected))
+                    return false;
+
+                const auto &spec_vals = GetSpecialValues();
+                // special cases
+                // max(-0, +0) = max(+0, -0) = +0 or -0,
+                if (((static_cast<cl_half>(startRefValues[whichDestValue])
+                      == 0x8000)
+                     && (static_cast<cl_half>(
+                             startRefValues[whichDestValue / spec_vals.size()])
+                         == 0x0000))
+                    || ((static_cast<cl_half>(startRefValues[whichDestValue])
+                         == 0x0000)
+                        && (static_cast<cl_half>(
+                                startRefValues[whichDestValue
+                                               / spec_vals.size()])
+                            == 0x8000)))
+                    return false;
+
+                else if (is_qnan(
+                             startRefValues[whichDestValue / spec_vals.size()])
+                         || is_qnan(startRefValues[whichDestValue]))
+                {
+                    // max(qNaN, qNaN) = qNaN,
+                    if (is_qnan(
+                            startRefValues[whichDestValue / spec_vals.size()])
+                        && is_qnan(startRefValues[whichDestValue]))
+                        return !is_qnan(testValues[whichDestValue]);
+                    // max(x, qNaN) = max(qNaN, x) = x,
+                    else if (is_qnan(startRefValues[whichDestValue
+                                                    / spec_vals.size()]))
+                        return IsHalfNaN(testValues[whichDestValue])
+                            || testValues[whichDestValue]
+                            != static_cast<cl_half>(
+                                   startRefValues[whichDestValue]);
+                    else
+                        return IsHalfNaN(testValues[whichDestValue])
+                            || testValues[whichDestValue]
+                            != static_cast<cl_half>(
+                                   startRefValues[whichDestValue
+                                                  / spec_vals.size()]);
+                }
+                else if (is_snan(
+                             startRefValues[whichDestValue / spec_vals.size()])
+                         || is_snan(startRefValues[whichDestValue]))
+                {
+                    // max(x, sNaN) = max(sNaN, x) = NaN or x,
+                    // and max(NaN, sNaN) = max(sNaN, NaN) = NaN
+                    if (IsHalfNaN(testValues[whichDestValue])
+                        || testValues[whichDestValue]
+                            == static_cast<cl_half>(
+                                startRefValues[whichDestValue])
+                        || testValues[whichDestValue]
+                            == static_cast<cl_half>(
+                                startRefValues[whichDestValue
+                                               / spec_vals.size()]))
+                        return false;
+                }
+            }
+            else
+                return false;
+        }
 
         return CBasicTestMemOrderScope<
             HostAtomicType, HostDataType>::IsTestNotAsExpected(expected,
@@ -4209,7 +4213,24 @@ public:
     int ExecuteSingleTest(cl_device_id deviceID, cl_context context,
                           cl_command_queue queue) override
     {
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (std::is_same_v<HostDataType, HOST_DOUBLE>)
+        {
+            if (LocalMemory()
+                && (gDoubleAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_MIN_MAX_EXT)
+                    == 0)
+                return 0; // skip test - not applicable
+
+            if (!LocalMemory()
+                && (gDoubleAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_MIN_MAX_EXT)
+                    == 0)
+                return 0;
+
+            if (!LocalMemory() && DeclaredInProgram())
+            {
+                if ((gDoubleFPConfig & CL_FP_INF_NAN) == 0) return 0;
+            }
+        }
+        else if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
         {
             if (LocalMemory()
                 && (gFloatAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_MIN_MAX_EXT)
@@ -4221,21 +4242,36 @@ public:
                     == 0)
                 return 0;
 
-            if (!CBasicTestMemOrderScope<HostAtomicType,
-                                         HostDataType>::LocalMemory()
-                && CBasicTestMemOrderScope<HostAtomicType,
-                                           HostDataType>::DeclaredInProgram())
+            if (!LocalMemory() && DeclaredInProgram())
             {
                 if ((gFloatFPConfig & CL_FP_INF_NAN) == 0) return 0;
             }
         }
+        else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
+        {
+            if (LocalMemory()
+                && (gHalfAtomicCaps & CL_DEVICE_LOCAL_FP_ATOMIC_MIN_MAX_EXT)
+                    == 0)
+                return 0; // skip test - not applicable
+
+            if (!LocalMemory()
+                && (gHalfAtomicCaps & CL_DEVICE_GLOBAL_FP_ATOMIC_MIN_MAX_EXT)
+                    == 0)
+                return 0;
+
+            if (!LocalMemory() && DeclaredInProgram())
+            {
+                if ((gHalfFPConfig & CL_FP_INF_NAN) == 0) return 0;
+            }
+        }
+
         return CBasicTestMemOrderScope<
             HostAtomicType, HostDataType>::ExecuteSingleTest(deviceID, context,
                                                              queue);
     }
     cl_uint NumResults(cl_uint threadCount, cl_device_id deviceID) override
     {
-        if constexpr (std::is_same_v<HostDataType, HOST_FLOAT>)
+        if constexpr (is_host_fp_v<HostDataType>)
         {
             return threadCount;
         }
@@ -4270,6 +4306,18 @@ static int test_atomic_fetch_max_generic(cl_device_id deviceID,
 
     if (gFloatAtomicsSupported)
     {
+        CBasicTestFetchMaxSpecialFloats<HOST_ATOMIC_DOUBLE, HOST_DOUBLE>
+            test_spec_double(TYPE_ATOMIC_DOUBLE, useSVM);
+        EXECUTE_TEST(
+            error,
+            test_spec_double.Execute(deviceID, context, queue, num_elements));
+
+        CBasicTestFetchMaxSpecialFloats<HOST_ATOMIC_HALF, HOST_HALF>
+            test_spec_half(TYPE_ATOMIC_HALF, useSVM);
+        EXECUTE_TEST(
+            error,
+            test_spec_half.Execute(deviceID, context, queue, num_elements));
+
         CBasicTestFetchMaxSpecialFloats<HOST_ATOMIC_FLOAT, HOST_FLOAT>
             test_spec_float(TYPE_ATOMIC_FLOAT, useSVM);
         EXECUTE_TEST(
@@ -4419,6 +4467,29 @@ public:
     {
         std::string memoryOrderScope = MemoryOrderScopeStr();
         std::string postfix(memoryOrderScope.empty() ? "" : "_explicit");
+
+        // Derive the fence scope from the test's MemoryScope so the kernel only
+        // references scope names that the atomic operation itself already uses.
+        // This avoids requiring the compiler to define wider-scope identifiers
+        // (e.g. memory_scope_all_svm_devices) for subtests that don't need
+        // them.
+        std::string fenceScopeStr;
+        switch (this->MemoryScope())
+        {
+            case MEMORY_SCOPE_WORK_GROUP:
+                fenceScopeStr = "memory_scope_work_group";
+                break;
+            case MEMORY_SCOPE_ALL_DEVICES:
+                fenceScopeStr = "memory_scope_all_devices";
+                break;
+            case MEMORY_SCOPE_ALL_SVM_DEVICES:
+                fenceScopeStr = "memory_scope_all_svm_devices";
+                break;
+            default: // MEMORY_SCOPE_EMPTY, MEMORY_SCOPE_DEVICE
+                fenceScopeStr = "memory_scope_device";
+                break;
+        }
+
         std::string program =
             "  uint cnt, stop = 0;\n"
             "  for(cnt = 0; !stop && cnt < threadCount; cnt++) // each thread "
@@ -4434,10 +4505,8 @@ public:
                                ? "CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE, "
                                : "CLK_GLOBAL_MEM_FENCE, ")
                 + "memory_order_acquire,"
-                + std::string(LocalMemory()
-                                  ? "memory_scope_work_group"
-                                  : (UseSVM() ? "memory_scope_all_svm_devices"
-                                              : "memory_scope_device"))
+                + std::string(LocalMemory() ? "memory_scope_work_group"
+                                            : fenceScopeStr)
                 + ");\n";
 
         program += "    if (!set)\n"
@@ -4469,10 +4538,8 @@ public:
                                ? "CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE, "
                                : "CLK_GLOBAL_MEM_FENCE, ")
                 + "memory_order_release,"
-                + std::string(LocalMemory()
-                                  ? "memory_scope_work_group"
-                                  : (UseSVM() ? "memory_scope_all_svm_devices"
-                                              : "memory_scope_device"))
+                + std::string(LocalMemory() ? "memory_scope_work_group"
+                                            : fenceScopeStr)
                 + ");\n";
 
         program += "      atomic_flag_clear" + postfix + "(&destMemory[cnt]"

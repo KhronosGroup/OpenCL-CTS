@@ -15,7 +15,7 @@
 //
 
 #include "common.h"
-#include "function_list.h"
+#include "harness/math_function_list.h"
 #include "test_functions.h"
 #include "utility.h"
 
@@ -50,7 +50,7 @@ int TestFunc_Float2_Float(const Func *f, MTdata d, bool relaxedMode)
     float maxErrorVal0 = 0.0f;
     float maxErrorVal1 = 0.0f;
     uint64_t step = getTestStep(sizeof(float), BUFFER_SIZE);
-    int scale = (int)((1ULL << 32) / (16 * BUFFER_SIZE / sizeof(float)) + 1);
+
     std::vector<cl_uchar> overflow(BUFFER_SIZE / sizeof(float));
     int isFract = 0 == strcmp("fract", f->nameInCode);
     int skipNanInf = isFract && !gInfNanSupport;
@@ -66,34 +66,18 @@ int TestFunc_Float2_Float(const Func *f, MTdata d, bool relaxedMode)
                                &build_info)))
         return error;
 
-    for (uint64_t i = 0; i < (1ULL << 32); i += step)
+    for (uint64_t i = 0; i < getInputCount(); i += step)
     {
         if (gSkipCorrectnessTesting) break;
 
         // Init input array
-        uint32_t *p = (uint32_t *)gIn;
-        if (gWimpyMode)
+        float *p = (float *)gIn;
+        fillUnaryInput(p, step, i, d, gTestAll);
+        if (relaxedMode && strcmp(f->name, "sincos") == 0)
         {
-            for (size_t j = 0; j < BUFFER_SIZE / sizeof(float); j++)
+            for (size_t j = 0; j < step; j++)
             {
-                p[j] = (uint32_t)i + j * scale;
-                if (relaxedMode && strcmp(f->name, "sincos") == 0)
-                {
-                    float pj = *(float *)&p[j];
-                    if (fabs(pj) > M_PI) ((float *)p)[j] = NAN;
-                }
-            }
-        }
-        else
-        {
-            for (size_t j = 0; j < BUFFER_SIZE / sizeof(float); j++)
-            {
-                p[j] = (uint32_t)i + j;
-                if (relaxedMode && strcmp(f->name, "sincos") == 0)
-                {
-                    float pj = *(float *)&p[j];
-                    if (fabs(pj) > M_PI) ((float *)p)[j] = NAN;
-                }
+                if (fabs(p[j]) > M_PI) p[j] = NAN;
             }
         }
 
@@ -158,7 +142,7 @@ int TestFunc_Float2_Float(const Func *f, MTdata d, bool relaxedMode)
         for (auto j = gMinVectorSizeIndex; j < gMaxVectorSizeIndex; j++)
         {
             size_t vectorSize = sizeValues[j] * sizeof(cl_float);
-            size_t localCount = (BUFFER_SIZE + vectorSize - 1) / vectorSize;
+            size_t localCount = div_round_up(BUFFER_SIZE, vectorSize);
             error = clSetKernelArg(kernels[j][thread_id], 0,
                                    sizeof(gOutBuffer[j]), &gOutBuffer[j]);
             test_error(error, "Failed to set kernel argument");

@@ -14,12 +14,16 @@
 // limitations under the License.
 //
 
+#include "harness/deviceInfo.h"
 #include "harness/compat.h"
 #include "harness/kernelHelpers.h"
 #include "harness/imageHelpers.h"
 #include "harness/typeWrappers.h"
 #include "harness/errorHelpers.h"
 #include "harness/extensionHelpers.h"
+#include "testHarness.h"
+
+#ifdef __ANDROID__
 #include <android/hardware_buffer.h>
 #include "debug_ahb.h"
 
@@ -162,26 +166,16 @@ static const char *lifetime_kernel_source = {
             })"
 };
 
+#endif // __ANDROID__
+
 // Checks that the inferred image format is correct
 REGISTER_TEST(images)
 {
-    cl_int err = CL_SUCCESS;
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-
+#ifdef __ANDROID__
     for (const auto format : test_formats)
     {
         log_info("Testing %s\n",
@@ -211,6 +205,7 @@ REGISTER_TEST(images)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 cl_mem image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_WRITE, nullptr, nullptr,
                     nullptr, &err);
@@ -248,27 +243,19 @@ REGISTER_TEST(images)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(images_read)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -361,6 +348,7 @@ REGISTER_TEST(images_read)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper imported_image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_ONLY, nullptr, nullptr, nullptr,
                     &err);
@@ -544,27 +532,19 @@ REGISTER_TEST(images_read)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(enqueue_read_image)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -658,6 +638,7 @@ REGISTER_TEST(enqueue_read_image)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper imported_image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_ONLY, nullptr, nullptr, nullptr,
                     &err);
@@ -723,27 +704,19 @@ REGISTER_TEST(enqueue_read_image)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(enqueue_copy_image)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -837,6 +810,7 @@ REGISTER_TEST(enqueue_copy_image)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper imported_image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_ONLY, nullptr, nullptr, nullptr,
                     &err);
@@ -1027,27 +1001,19 @@ REGISTER_TEST(enqueue_copy_image)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(enqueue_copy_image_to_buffer)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -1141,6 +1107,7 @@ REGISTER_TEST(enqueue_copy_image_to_buffer)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper imported_image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_ONLY, nullptr, nullptr, nullptr,
                     &err);
@@ -1216,27 +1183,19 @@ REGISTER_TEST(enqueue_copy_image_to_buffer)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(enqueue_copy_buffer_to_image)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -1304,6 +1263,7 @@ REGISTER_TEST(enqueue_copy_buffer_to_image)
                 BufferOwningPtr<char> srcData;
                 generate_random_image_data(&imageInfo, srcData, seed);
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper opencl_buffer = clCreateBuffer(
                     context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, srcBytes,
                     srcData, &err);
@@ -1411,27 +1371,19 @@ REGISTER_TEST(enqueue_copy_buffer_to_image)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(enqueue_write_image)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -1486,6 +1438,7 @@ REGISTER_TEST(enqueue_write_image)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper imported_image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_ONLY, nullptr, nullptr, nullptr,
                     &err);
@@ -1603,27 +1556,19 @@ REGISTER_TEST(enqueue_write_image)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(enqueue_fill_image)
 {
-    cl_int err = CL_SUCCESS;
-    RandomSeed seed(gRandomSeed);
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+#ifdef __ANDROID__
+    RandomSeed seed(gRandomSeed);
 
     GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
     GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
@@ -1677,6 +1622,7 @@ REGISTER_TEST(enqueue_fill_image)
                     aHardwareBuffer.get_props(), 0
                 };
 
+                cl_int err = CL_SUCCESS;
                 clMemWrapper imported_image = clCreateImageWithProperties(
                     context, props, CL_MEM_READ_ONLY, nullptr, nullptr, nullptr,
                     &err);
@@ -1854,27 +1800,18 @@ REGISTER_TEST(enqueue_fill_image)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 REGISTER_TEST(blob)
 {
-    cl_int err = CL_SUCCESS;
+    REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_EXTENSION_NAME);
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
 
-    if (!is_extension_available(device, "cl_khr_external_memory"))
-    {
-        log_info("cl_khr_external_memory is not supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
-
+#ifdef __ANDROID__
     AHardwareBuffer_Desc aHardwareBufferDesc = { 0 };
     aHardwareBufferDesc.format = AHARDWAREBUFFER_FORMAT_BLOB;
     aHardwareBufferDesc.usage = AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER;
@@ -1918,6 +1855,7 @@ REGISTER_TEST(blob)
             aHardwareBuffer.get_props(), 0
         };
 
+        cl_int err = CL_SUCCESS;
         cl_mem buffer = clCreateBufferWithProperties(
             context, props, CL_MEM_READ_WRITE, 0, nullptr, &err);
         test_error(err, "Failed to create CL buffer from AHardwareBuffer");
@@ -1926,6 +1864,9 @@ REGISTER_TEST(blob)
     }
 
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 /*
@@ -1939,6 +1880,10 @@ REGISTER_TEST(blob)
 REGISTER_TEST(lifetime_buffer)
 {
     REQUIRE_EXTENSION("cl_khr_external_memory_android_hardware_buffer");
+
+#ifdef __ANDROID__
+    GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
+    GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
 
     cl_int err;
     constexpr cl_uint buffer_size = 4096;
@@ -1997,6 +1942,9 @@ REGISTER_TEST(lifetime_buffer)
         }
     } // Release test scope reference to AHB
 
+    err = clEnqueueAcquireExternalMemObjectsKHR(queue, 1, &imported_buffer, 0,
+                                                nullptr, nullptr);
+    test_error(err, "clEnqueueAcquireExternalMemObjectsKHR failed");
 
     // Verify buffer read by comparing to host buffer
     std::vector<uint8_t> read_buffer(buffer_size);
@@ -2010,6 +1958,10 @@ REGISTER_TEST(lifetime_buffer)
         {
             log_error("At position %zu expected value: %u but got value: %u\n",
                       i, host_buffer[i], read_buffer[i]);
+            err = clEnqueueReleaseExternalMemObjectsKHR(
+                queue, 1, &imported_buffer, 0, nullptr, nullptr);
+            test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+            test_error(clFinish(queue), "clFinish failed");
             return TEST_FAIL;
         }
     }
@@ -2043,17 +1995,33 @@ REGISTER_TEST(lifetime_buffer)
         {
             log_error("At position %zu expected value: %u but got value: %u\n",
                       i, host_buffer[i], read_buffer[i]);
+            err = clEnqueueReleaseExternalMemObjectsKHR(
+                queue, 1, &imported_buffer, 0, nullptr, nullptr);
+            test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+            test_error(clFinish(queue), "clFinish failed");
             return TEST_FAIL;
         }
     }
 
+    err = clEnqueueReleaseExternalMemObjectsKHR(queue, 1, &imported_buffer, 0,
+                                                nullptr, nullptr);
+    test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+    test_error(clFinish(queue), "clFinish failed");
+
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 
 REGISTER_TEST(lifetime_image)
 {
     REQUIRE_EXTENSION("cl_khr_external_memory_android_hardware_buffer");
+
+#ifdef __ANDROID__
+    GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
+    GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
 
     int err;
     const AHardwareBuffer_Format aHardwareBufferFormat =
@@ -2121,6 +2089,9 @@ REGISTER_TEST(lifetime_image)
             }
         } // Release test scope reference to AHB
 
+        err = clEnqueueAcquireExternalMemObjectsKHR(queue, 1, &imported_image,
+                                                    0, nullptr, nullptr);
+        test_error(err, "clEnqueueAcquireExternalMemObjectsKHR failed");
 
         // Verify image read using host data
         size_t origin[3] = { 0, 0, 0 };
@@ -2131,7 +2102,8 @@ REGISTER_TEST(lifetime_image)
             &row_pitch, nullptr, 0, nullptr, nullptr, &err));
         test_error(err, "clEnqueueMapImage failed");
 
-        for (size_t row = 0; row < resolution.height; ++row)
+        bool valid = true;
+        for (size_t row = 0; row < resolution.height && valid; ++row)
         {
             for (size_t col = 0; col < resolution.width; ++col)
             {
@@ -2145,7 +2117,8 @@ REGISTER_TEST(lifetime_image)
                         "value: %u\n",
                         row, col, host_image_data[host_image_idx],
                         mapped_image_ptr[mapped_image_idx]);
-                    return TEST_FAIL;
+                    valid = false;
+                    break;
                 }
             }
         }
@@ -2156,6 +2129,15 @@ REGISTER_TEST(lifetime_image)
 
         err = clFinish(queue);
         test_error(err, "clFinish failed");
+
+        if (!valid)
+        {
+            err = clEnqueueReleaseExternalMemObjectsKHR(
+                queue, 1, &imported_image, 0, nullptr, nullptr);
+            test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+            test_error(clFinish(queue), "clFinish failed");
+            return TEST_FAIL;
+        }
 
 
         // Attempt image write
@@ -2188,7 +2170,8 @@ REGISTER_TEST(lifetime_image)
             &row_pitch, nullptr, 0, nullptr, nullptr, &err));
         test_error(err, "clEnqueueMapImage failed");
 
-        for (size_t row = 0; row < resolution.height; ++row)
+        valid = true;
+        for (size_t row = 0; row < resolution.height && valid; ++row)
         {
             for (size_t col = 0; col < resolution.width; ++col)
             {
@@ -2199,7 +2182,8 @@ REGISTER_TEST(lifetime_image)
                         "At position (%zu, %zu) expected value: %u but got "
                         "value: %u\n",
                         row, col, 128, mapped_image_ptr[mapped_image_idx]);
-                    return TEST_FAIL;
+                    valid = false;
+                    break;
                 }
             }
         }
@@ -2210,8 +2194,18 @@ REGISTER_TEST(lifetime_image)
 
         err = clFinish(queue);
         test_error(err, "clFinish failed");
+
+        err = clEnqueueReleaseExternalMemObjectsKHR(queue, 1, &imported_image,
+                                                    0, nullptr, nullptr);
+        test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+        test_error(clFinish(queue), "clFinish failed");
+
+        if (!valid) return TEST_FAIL;
     }
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }
 
 
@@ -2224,17 +2218,14 @@ REGISTER_TEST(lifetime_image)
  */
 REGISTER_TEST(sub_buffer)
 {
-    cl_int err;
+    REQUIRE_EXTENSION(
+        CL_KHR_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME);
+
+#ifdef __ANDROID__
     RandomSeed seed(gRandomSeed);
 
-    if (!is_extension_available(
-            device, "cl_khr_external_memory_android_hardware_buffer"))
-    {
-        log_info("cl_khr_external_memory_android_hardware_buffer is not "
-                 "supported on this platform. "
-                 "Skipping test.\n");
-        return TEST_SKIPPED_ITSELF;
-    }
+    GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
+    GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
 
     AHardwareBuffer_Desc aHardwareBufferDesc = { 0 };
     aHardwareBufferDesc.format = AHARDWAREBUFFER_FORMAT_BLOB;
@@ -2302,6 +2293,7 @@ REGISTER_TEST(sub_buffer)
                 aHardwareBuffer.get_props(), 0
             };
 
+            cl_int err;
             clMemWrapper buffer = clCreateBufferWithProperties(
                 context, props, CL_MEM_READ_WRITE, 0, nullptr, &err);
             test_error(err, "Failed to create CL buffer from AHardwareBuffer");
@@ -2316,11 +2308,20 @@ REGISTER_TEST(sub_buffer)
                                   CL_BUFFER_CREATE_TYPE_REGION, &region, &err);
             test_error(err, "clCreateSubBuffer failed");
 
+            err = clEnqueueAcquireExternalMemObjectsKHR(queue, 1, &buffer, 0,
+                                                        nullptr, nullptr);
+            test_error(err, "clEnqueueAcquireExternalMemObjectsKHR failed");
+
             std::vector<uint8_t> host_sub_buffer(sub_buffer_size);
             err = clEnqueueReadBuffer(queue, sub_buffer, true, 0,
                                       sub_buffer_size, host_sub_buffer.data(),
                                       0, nullptr, nullptr);
             test_error(err, "clEnqueueReadBuffer failed");
+
+            err = clEnqueueReleaseExternalMemObjectsKHR(queue, 1, &buffer, 0,
+                                                        nullptr, nullptr);
+            test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+            test_error(clFinish(queue), "clFinish failed");
 
             for (size_t i = 0; i < sub_buffer_size; ++i)
             {
@@ -2335,4 +2336,130 @@ REGISTER_TEST(sub_buffer)
         }
     }
     return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
+}
+
+/* Testing clEnqueueMapBuffer & clEnqueueUnmapMemObject
+ *  Create AHB
+ *  Create CL buffer from AHB
+ *  Write to AHB by locking it
+ *  Verify write using clEnqueueMapBuffer clEnqueueUnmapMemObject
+ */
+REGISTER_TEST(enqueue_map_buffer)
+{
+    REQUIRE_EXTENSION("cl_khr_external_memory");
+    REQUIRE_EXTENSION("cl_khr_external_memory_android_hardware_buffer");
+
+#ifdef __ANDROID__
+    cl_int err;
+    RandomSeed seed(gRandomSeed);
+    GET_PFN(device, clEnqueueAcquireExternalMemObjectsKHR);
+    GET_PFN(device, clEnqueueReleaseExternalMemObjectsKHR);
+
+    const ahb_format_table test_format = { AHARDWAREBUFFER_FORMAT_BLOB };
+
+    AHardwareBuffer_Desc aHardwareBufferDesc = { 0 };
+    aHardwareBufferDesc.format = test_format.aHardwareBufferFormat;
+    for (auto usage : test_buffer_usages)
+    {
+        aHardwareBufferDesc.usage = usage.usageFlags;
+        for (uint32_t buffer_size : test_buffer_sizes)
+        {
+            if (buffer_size > get_device_info_max_mem_alloc_size(device))
+            {
+                continue;
+            }
+
+            aHardwareBufferDesc.width = buffer_size;
+            aHardwareBufferDesc.height = 1;
+            aHardwareBufferDesc.layers = 1;
+
+            CHECK_AHARDWARE_BUFFER_SUPPORT(aHardwareBufferDesc, test_format);
+
+            AHardwareBufferWrapper aHardwareBuffer(&aHardwareBufferDesc);
+            log_info("Testing usage: %s, buffer size: %u\n",
+                     ahardwareBufferDecodeUsageFlagsToString(usage.usageFlags)
+                         .c_str(),
+                     buffer_size);
+
+            cl_mem_properties props[] = {
+                CL_EXTERNAL_MEMORY_HANDLE_ANDROID_HARDWARE_BUFFER_KHR,
+                aHardwareBuffer.get_props(), 0
+            };
+
+            clMemWrapper buffer = clCreateBufferWithProperties(
+                context, props, CL_MEM_READ_WRITE, 0, nullptr, &err);
+            test_error(err, "Failed to create CL buffer from AHardwareBuffer");
+
+
+            void *hardware_buffer_data = nullptr;
+            int ahb_result = AHardwareBuffer_lock(
+                aHardwareBuffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1,
+                nullptr, &hardware_buffer_data);
+            if (ahb_result != 0)
+            {
+                log_error("AHardwareBuffer_lock failed with code %d\n",
+                          ahb_result);
+                return TEST_FAIL;
+            }
+
+            std::vector<uint8_t> host_buffer(buffer_size);
+
+            generate_random_data(ExplicitType::kUnsignedChar, buffer_size, seed,
+                                 host_buffer.data());
+
+            memcpy(hardware_buffer_data, host_buffer.data(), buffer_size);
+
+            ahb_result = AHardwareBuffer_unlock(aHardwareBuffer, nullptr);
+            if (ahb_result != 0)
+            {
+                log_error("AHardwareBuffer_unlock failed with code %d\n",
+                          ahb_result);
+                return TEST_FAIL;
+            }
+
+            err = clEnqueueAcquireExternalMemObjectsKHR(queue, 1, &buffer, 0,
+                                                        nullptr, nullptr);
+            test_error(err, "clEnqueueAcquireExternalMemObjectsKHR failed");
+
+            void *mapped_ptr =
+                clEnqueueMapBuffer(queue, buffer, CL_BLOCKING, CL_MAP_READ, 0,
+                                   buffer_size, 0, nullptr, nullptr, &err);
+            test_error(err, "clEnqueueMapBuffer failed");
+
+            uint8_t *mapped_data = static_cast<uint8_t *>(mapped_ptr);
+
+            bool valid = true;
+            for (size_t i = 0; i < buffer_size; ++i)
+            {
+                if (host_buffer[i] != mapped_data[i])
+                {
+                    log_error(
+                        "At position i=%zu expected value %u but got %u\n", i,
+                        host_buffer[i], mapped_data[i]);
+                    valid = false;
+                    break;
+                }
+            }
+
+            err = clEnqueueUnmapMemObject(queue, buffer, mapped_ptr, 0, nullptr,
+                                          nullptr);
+            test_error(err, "clEnqueueUnmapMemObject failed");
+
+            err = clEnqueueReleaseExternalMemObjectsKHR(queue, 1, &buffer, 0,
+                                                        nullptr, nullptr);
+            test_error(err, "clEnqueueReleaseExternalMemObjectsKHR failed");
+
+            err = clFinish(queue);
+            test_error(err, "clFinish failed");
+
+            if (!valid) return TEST_FAIL;
+        }
+    }
+    return TEST_PASS;
+#else // __ANDROID__
+    return TEST_FAIL;
+#endif // __ANDROID__
 }

@@ -15,7 +15,7 @@
 //
 
 #include "common.h"
-#include "function_list.h"
+#include "harness/math_function_list.h"
 #include "test_functions.h"
 #include "utility.h"
 
@@ -70,9 +70,7 @@ int TestFunc_Half_Half_Half_Half(const Func *f, MTdata d, bool relaxedMode)
                                &build_info)))
         return error;
 
-    const std::vector<cl_half> &specialValuesHalf = getHalfSpecialValues();
-    size_t specialValuesHalfCount = specialValuesHalf.size();
-    for (uint64_t i = 0; i < (1ULL << 32); i += step)
+    for (uint64_t i = 0; i < getInputCount(); i += step)
     {
         if (gSkipCorrectnessTesting) break;
 
@@ -80,43 +78,7 @@ int TestFunc_Half_Half_Half_Half(const Func *f, MTdata d, bool relaxedMode)
         cl_half *hp0 = (cl_half *)gIn;
         cl_half *hp1 = (cl_half *)gIn2;
         cl_half *hp2 = (cl_half *)gIn3;
-        size_t idx = 0;
-
-        if (i == 0)
-        { // test edge cases
-            uint32_t x, y, z;
-            x = y = z = 0;
-            for (; idx < bufferElements; idx++)
-            {
-                hp0[idx] = specialValuesHalf[x];
-                hp1[idx] = specialValuesHalf[y];
-                hp2[idx] = specialValuesHalf[z];
-
-                if (++x >= specialValuesHalfCount)
-                {
-                    x = 0;
-                    if (++y >= specialValuesHalfCount)
-                    {
-                        y = 0;
-                        if (++z >= specialValuesHalfCount) break;
-                    }
-                }
-            }
-            if (idx == bufferElements)
-                vlog_error("Test Error: not all special cases tested!\n");
-        }
-
-        auto any_value = [&d]() {
-            float t = (float)((double)genrand_int32(d) / (double)0xFFFFFFFF);
-            return HFF((1.0f - t) * CL_HALF_MIN + t * CL_HALF_MAX);
-        };
-
-        for (; idx < bufferElements; idx++)
-        {
-            hp0[idx] = any_value();
-            hp1[idx] = any_value();
-            hp2[idx] = any_value();
-        }
+        fillTernaryInput(hp0, hp1, hp2, step, i, d);
 
         if ((error = clEnqueueWriteBuffer(gQueue, gInBuffer, CL_FALSE, 0,
                                           BUFFER_SIZE, gIn, 0, NULL, NULL)))
@@ -169,8 +131,7 @@ int TestFunc_Half_Half_Half_Half(const Func *f, MTdata d, bool relaxedMode)
         for (auto j = gMinVectorSizeIndex; j < gMaxVectorSizeIndex; j++)
         {
             size_t vectorSize = sizeof(cl_half) * sizeValues[j];
-            size_t localCount = (BUFFER_SIZE + vectorSize - 1)
-                / vectorSize; // BUFFER_SIZE / vectorSize  rounded up
+            size_t localCount = div_round_up(BUFFER_SIZE, vectorSize);
             error = clSetKernelArg(kernels[j][thread_id], 0,
                                    sizeof(gOutBuffer[j]), &gOutBuffer[j]);
             test_error(error, "Failed to set kernel argument");

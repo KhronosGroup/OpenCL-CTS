@@ -14,6 +14,7 @@
 // limitations under the License.
 //
 #include "imageHelpers.h"
+#include "mathHelpers.h"
 #include <limits.h>
 #include <assert.h>
 #if defined(__APPLE__)
@@ -161,6 +162,40 @@ uint32_t get_channel_order_channel_count(cl_channel_order order)
         default:
             log_error("%s does not support 0x%x\n", __FUNCTION__, order);
             return 0;
+    }
+}
+const char *to_string(cl_channel_type type)
+{
+    switch (type)
+    {
+        case CL_SNORM_INT8: return "CL_SNORM_INT8";
+        case CL_SNORM_INT16: return "CL_SNORM_INT16";
+        case CL_UNORM_INT8: return "CL_UNORM_INT8";
+        case CL_UNORM_INT16: return "CL_UNORM_INT16";
+        case CL_UNORM_INT24: return "CL_UNORM_INT24";
+        case CL_UNORM_SHORT_565: return "CL_UNORM_SHORT_565";
+        case CL_UNORM_SHORT_555: return "CL_UNORM_SHORT_555";
+        case CL_UNORM_INT_101010: return "CL_UNORM_INT_101010";
+        case CL_UNORM_INT_101010_2: return "CL_UNORM_INT_101010_2";
+        case CL_UNORM_INT_2_101010_EXT: return "CL_UNORM_INT_2_101010_EXT";
+        case CL_SIGNED_INT8: return "CL_SIGNED_INT8";
+        case CL_SIGNED_INT16: return "CL_SIGNED_INT16";
+        case CL_SIGNED_INT32: return "CL_SIGNED_INT32";
+        case CL_UNSIGNED_INT8: return "CL_UNSIGNED_INT8";
+        case CL_UNSIGNED_INT16: return "CL_UNSIGNED_INT16";
+        case CL_UNSIGNED_INT32: return "CL_UNSIGNED_INT32";
+        case CL_HALF_FLOAT: return "CL_HALF_FLOAT";
+        case CL_FLOAT: return "CL_FLOAT";
+#ifdef CL_SFIXED14_APPLE
+        case CL_SFIXED14_APPLE: return "CL_SFIXED14_APPLE";
+#endif
+        case CL_UNSIGNED_INT10X6_EXT: return "CL_UNSIGNED_INT10X6_EXT";
+        case CL_UNSIGNED_INT12X4_EXT: return "CL_UNSIGNED_INT12X4_EXT";
+        case CL_UNSIGNED_INT14X2_EXT: return "CL_UNSIGNED_INT14X2_EXT";
+        case CL_UNORM_INT10X6_EXT: return "CL_UNORM_INT10X6_EXT";
+        case CL_UNORM_INT12X4_EXT: return "CL_UNORM_INT12X4_EXT";
+        case CL_UNORM_INT14X2_EXT: return "CL_UNORM_INT14X2_EXT";
+        default: return "UNKNOWN_CHANNEL_TYPE";
     }
 }
 
@@ -1269,12 +1304,7 @@ cl_ulong get_image_size(image_descriptor const *imageInfo)
 cl_ulong get_image_size_mb(image_descriptor const *imageInfo)
 {
     cl_ulong imageSize = get_image_size(imageInfo);
-    cl_ulong mb = imageSize / (1024 * 1024);
-    if (imageSize % (1024 * 1024) > 0)
-    {
-        mb += 1;
-    }
-    return mb;
+    return div_round_up(imageSize, 1024 * 1024);
 }
 
 

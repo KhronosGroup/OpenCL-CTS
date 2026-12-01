@@ -23,9 +23,11 @@
 #include "host_atomics.h"
 
 #include "CL/cl_half.h"
+
 #include <algorithm>
 #include <iomanip>
 #include <limits>
+
 #include <sstream>
 #include <vector>
 
@@ -77,15 +79,13 @@ extern int
 extern cl_device_atomic_capabilities gAtomicMemCap,
     gAtomicFenceCap; // atomic memory and fence capabilities for this device
 extern bool gFloatAtomicsSupported;
-extern cl_device_fp_atomic_capabilities_ext gDoubleAtomicCaps;
-extern cl_device_fp_config gDoubleCaps;
 
 extern cl_device_fp_config gDoubleFPConfig;
 extern cl_device_fp_config gFloatFPConfig;
 extern cl_device_fp_config gHalfFPConfig;
 
 extern cl_half_rounding_mode gHalfRoundingMode;
-extern bool gFloatAtomicsSupported;
+
 extern cl_device_fp_atomic_capabilities_ext gHalfAtomicCaps;
 extern cl_device_fp_atomic_capabilities_ext gDoubleAtomicCaps;
 extern cl_device_fp_atomic_capabilities_ext gFloatAtomicCaps;
@@ -98,6 +98,16 @@ get_memory_scope_type_name(TExplicitMemoryScopeType scopeType);
 extern cl_int getSupportedMemoryOrdersAndScopes(
     cl_device_id device, std::vector<TExplicitMemoryOrderType> &memoryOrders,
     std::vector<TExplicitMemoryScopeType> &memoryScopes);
+
+inline bool IsHalfInfinity(const cl_half v)
+{
+    // Extract FP16 exponent and mantissa
+    uint16_t h_exp = (((cl_half)v) >> (CL_HALF_MANT_DIG - 1)) & 0x1F;
+    uint16_t h_mant = ((cl_half)v) & 0x3FF;
+
+    // Inf test
+    return (h_exp == 0x1F && h_mant == 0);
+}
 
 class AtomicTypeInfo {
 public:
@@ -477,6 +487,7 @@ public:
         ss << _iterations;
         return ss.str();
     }
+    cl_uint DeviceThreads() { return _deviceThreads; }
 
 private:
     const TExplicitAtomicType _dataType;
@@ -944,8 +955,16 @@ CBasicTest<HostAtomicType, HostDataType>::ProgramHeader(cl_uint maxNumDestItems)
         }
         else if constexpr (std::is_same_v<HostDataType, HOST_HALF>)
         {
-            ss << std::setprecision(std::numeric_limits<float>::max_digits10)
-               << cl_half_to_float(_startValue);
+            if (IsHalfInfinity(_startValue))
+                ss << ((static_cast<cl_half>(_startValue) & 0x8000) != 0 ? "-"
+                                                                         : "")
+                   << "INFINITY";
+            else if (IsHalfNaN(_startValue))
+                ss << "0.0h / 0.0h";
+            else
+                ss << std::setprecision(
+                    std::numeric_limits<float>::max_digits10)
+                   << cl_half_to_float(_startValue);
         }
         else
             ss << _startValue;
@@ -1179,7 +1198,7 @@ int CBasicTest<HostAtomicType, HostDataType>::ExecuteSingleTest(
     cl_uint deviceThreadCount, hostThreadCount, threadCount;
     size_t groupSize = 0;
     std::string programSource;
-    const char *programLine;
+    const char *programLine = nullptr;
     MTdata d;
     size_t typeSize = DataType().Size(deviceID);
 
@@ -1511,7 +1530,7 @@ int CBasicTest<HostAtomicType, HostDataType>::ExecuteSingleTest(
         if (IsTestNotAsExpected(expected, destItems, startRefValues, i))
         {
             std::stringstream logLine;
-            if constexpr (std::is_same_v<HostDataType, cl_half>)
+            if constexpr (std::is_same_v<HostDataType, HostHalf>)
             {
                 logLine << "ERROR: Result " << i
                         << " from kernel does not validate! (should be "
@@ -1580,7 +1599,16 @@ int CBasicTest<HostAtomicType, HostDataType>::ExecuteSingleTest(
                         << " --- " << i << " - "
                         << refValues[i * NumNonAtomicVariablesPerThread() + j]
                         << " --- ";
-                    if (j == 0 && i < numDestItems) logLine << destItems[i];
+                    if (j == 0 && i < numDestItems)
+                    {
+                        if constexpr (std::is_same_v<HostDataType, HostHalf>)
+                            logLine << cl_half_to_float(
+                                destItems[i]); // look out, destItems[i] is
+                                               // HostAtomicType, not
+                                               // HostDataType
+                        else
+                            logLine << destItems[i];
+                    }
                     logLine << "\n";
                     log_info("%s", logLine.str().c_str());
                 }
@@ -1636,10 +1664,16 @@ int CBasicTest<HostAtomicType, HostDataType>::ExecuteSingleTest(
         if (refValues[0] != _startValue) // destItems[0])
         {
             std::stringstream logLine;
+
             logLine << "ERROR: atomic function operated correctly but did NOT "
                        "return correct 'old' value "
-                       " (should have been "
-                    << destItems[0] << ", returned " << refValues[0] << ")!\n";
+                       " (should have been ";
+            // look out, destItems[i] is HostAtomicType, not HostDataType
+            if constexpr (std::is_same_v<HostDataType, HostHalf>)
+                logLine << cl_half_to_float(destItems[0]);
+            else
+                logLine << destItems[0];
+            logLine << ", returned " << refValues[0] << ")!\n";
             log_error("%s", logLine.str().c_str());
             if (!gDebug)
             {

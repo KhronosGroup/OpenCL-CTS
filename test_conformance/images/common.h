@@ -24,8 +24,32 @@
 #include <array>
 #include <vector>
 
-extern cl_channel_type gChannelTypeToUse;
-extern cl_channel_order gChannelOrderToUse;
+extern const std::vector<cl_channel_type> channel_types;
+
+#define CHECK_TEST_CONFIGS_INDEX(index, configs)                               \
+    do                                                                         \
+    {                                                                          \
+        if ((uintptr_t)index >= configs.size())                                \
+        {                                                                      \
+            return TEST_FAIL;                                                  \
+        }                                                                      \
+    } while (0)
+
+struct common_test_configs
+{
+    cl_mem_object_type imageType;
+    cl_channel_type channel_type;
+    std::string name;
+};
+struct image_type
+{
+    cl_mem_object_type object_type;
+    const char *name;
+};
+extern void
+register_test_configs(const std::vector<image_type> &tests,
+                      std::vector<common_test_configs> &test_configs,
+                      test_function_pointer runTest);
 
 extern cl_channel_type floatFormats[];
 extern cl_channel_type intFormats[];
@@ -41,6 +65,14 @@ struct ImageTestTypes
 
 extern std::array<ImageTestTypes, 3> imageTestTypes;
 
+inline int combine_test_results(int a, int b)
+{
+    if (a != TEST_PASS && a != TEST_SKIPPED_ITSELF) return a;
+    if (b != TEST_PASS && b != TEST_SKIPPED_ITSELF) return b;
+    if (a == TEST_PASS || b == TEST_PASS) return TEST_PASS;
+    return TEST_SKIPPED_ITSELF;
+}
+
 int filter_formats(const std::vector<cl_image_format> &formatList,
                    std::vector<bool> &filterFlags,
                    cl_channel_type *channelDataTypesToFilter,
@@ -50,7 +82,14 @@ int filter_formats(const std::vector<cl_image_format> &formatList,
 int get_format_list(cl_context context, cl_mem_object_type imageType,
                     std::vector<cl_image_format> &outFormatList,
                     cl_mem_flags flags);
+bool is_image_format_supported(cl_context context, cl_mem_object_type imageType,
+                               cl_mem_flags flags,
+                               const cl_image_format *format);
 size_t random_in_ranges(size_t minimum, size_t rangeA, size_t rangeB, MTdata d);
+
+int init_image(cl_command_queue queue, clMemWrapper &img,
+               image_descriptor *imageInfo, BufferOwningPtr<char> &data,
+               bool create_mipmaps);
 
 clMemWrapper create_image(cl_context context, cl_command_queue queue,
                           BufferOwningPtr<char> &data,

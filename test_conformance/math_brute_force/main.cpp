@@ -14,9 +14,10 @@
 // limitations under the License.
 //
 
-#include "function_list.h"
+#include "harness/math_function_list.h"
 #include "sleep.h"
 #include "utility.h"
+#include "common.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -104,6 +105,8 @@ static MTdataHolder gMTdata;
 cl_device_fp_config gFloatCapabilities = 0;
 int gWimpyReductionFactor = 32;
 int gVerboseBruteForce = 0;
+
+bool gTestAll = false;
 
 cl_half_rounding_mode gHalfRoundingMode = CL_HALF_RTE;
 
@@ -376,9 +379,8 @@ int main(int argc, const char *argv[])
     FPU_mode_type oldMode;
     DisableFTZ(&oldMode);
 
-    int ret = runTestHarnessWithCheckAndParse(
-        argc, argv, test_registry::getInstance().num_tests(),
-        test_registry::getInstance().definitions(), true, 0, InitCL, ParseArgs);
+    int ret =
+        runTestHarnessWithCheckAndParse(argc, argv, true, 0, InitCL, ParseArgs);
 
     RestoreFPState(&oldMode);
 
@@ -404,8 +406,8 @@ static test_status ParseArgs(int &argc, const char *argv[],
         -r     Toggle fast relaxed math precision testing. (Default: on)
         -e     Toggle test as derived implementations for fast relaxed math precision. (Default: on)
         -l     link check only (make sure functions are present, skip accuracy checks.)
-        -m     Toggle run multi-threaded. (Default: on)
         -s     Stop on error
+        -a     Test 2^32 values, not just special & random values. (Default: off)
         -[2^n] Set wimpy reduction factor, recommended range of n is 1-10, default factor()"
         + std::to_string(gWimpyReductionFactor) + R"()
         -b     Fill buffers on host instead of device. (Default: off)
@@ -424,15 +426,11 @@ static test_status ParseArgs(int &argc, const char *argv[],
     std::vector<const char *> argList;
     argList.push_back(argv[0]);
 
-    int singleThreaded = 0;
-    int forcedWorkerThreads = 0;
-
     for (int i = 1; i < argc; i++)
     {
         const char *arg = argv[i];
         if (NULL == arg) break;
 
-        vlog("\t%s", arg);
         int optionFound = 0;
         removed_args.push_back(argv[i]);
         if (arg[0] == '-')
@@ -443,6 +441,8 @@ static test_status ParseArgs(int &argc, const char *argv[],
                 optionFound = 1;
                 switch (*arg)
                 {
+                    case 'a': gTestAll ^= 1; break;
+
                     case 'd': gHasDouble ^= 1; break;
 
                     case 'e': gFastRelaxedDerived ^= 1; break;
@@ -450,16 +450,6 @@ static test_status ParseArgs(int &argc, const char *argv[],
                     case 'f': gTestFloat ^= 1; break;
 
                     case 'l': gSkipCorrectnessTesting ^= 1; break;
-
-                    case 'm': singleThreaded ^= 1; break;
-
-                    case 't':
-                        removed_args.pop_back();
-                        removed_args.push_back(std::string(argv[i]) + " "
-                                               + argv[i + 1]);
-                        forcedWorkerThreads = atoi(argv[++i]);
-                        vlog(" %d", forcedWorkerThreads);
-                        break;
 
                     case 'g': gHasHalf ^= 1; break;
 
@@ -534,40 +524,6 @@ static test_status ParseArgs(int &argc, const char *argv[],
     }
     update_argc_argv_from_args_list(argList, argc, argv);
 
-    PrintArch();
-
-    if (gWimpyMode)
-    {
-        vlog("\n");
-        vlog("*** WARNING: Testing in Wimpy mode!                     ***\n");
-        vlog("*** Wimpy mode is not sufficient to verify correctness. ***\n");
-        vlog("*** Wimpy Reduction Factor: %-27u ***\n\n",
-             gWimpyReductionFactor);
-    }
-
-    if (singleThreaded)
-    {
-        vlog("*** WARNING: Force 1 worker thread                      ***\n");
-        SetThreadCount(1);
-    }
-    else if (forcedWorkerThreads > 0)
-    {
-        vlog("*** WARNING: Force %d worker threads                    ***\n",
-             forcedWorkerThreads);
-        SetThreadCount(forcedWorkerThreads);
-    }
-    if (gSkipCorrectnessTesting)
-        vlog("*** Skipping correctness testing! ***\n\n");
-    else if (gStopOnError)
-        vlog("Stopping at first error.\n");
-
-    vlog("   \t                                        ");
-    if (gWimpyMode) vlog("   ");
-    if (!gSkipCorrectnessTesting) vlog("\t  max_ulps");
-
-    vlog("\n---------------------------------------------------------------"
-         "--------------------------------------------\n");
-
     gMTdata = MTdataHolder(gRandomSeed);
 
     return TEST_PASS;
@@ -585,6 +541,29 @@ test_status InitCL(cl_device_id device)
     int error;
     uint32_t i;
     cl_device_type device_type;
+
+    PrintArch();
+
+    if (gWimpyMode)
+    {
+        vlog("\n");
+        vlog("*** WARNING: Testing in Wimpy mode!                     ***\n");
+        vlog("*** Wimpy mode is not sufficient to verify correctness. ***\n");
+        vlog("*** Wimpy Reduction Factor: %-27u ***\n\n",
+             gWimpyReductionFactor);
+    }
+
+    if (gSkipCorrectnessTesting)
+        vlog("*** Skipping correctness testing! ***\n\n");
+    else if (gStopOnError)
+        vlog("Stopping at first error.\n");
+
+    vlog("   \t                                        ");
+    if (gWimpyMode) vlog("   ");
+    if (!gSkipCorrectnessTesting) vlog("\t  max_ulps");
+
+    vlog("\n---------------------------------------------------------------"
+         "--------------------------------------------\n");
 
     // This takes a while, so prevent the machine from going to sleep.
     PreventSleep();
@@ -902,6 +881,8 @@ test_status InitCL(cl_device_id device)
                  "Running single threaded.\n");
         }
     }
+
+    initInputCount(gWimpyReductionFactor);
 
     return TEST_PASS;
 }

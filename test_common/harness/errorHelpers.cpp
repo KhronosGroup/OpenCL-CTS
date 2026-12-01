@@ -298,7 +298,7 @@ const char *GetImageTypeName(cl_mem_object_type type)
     }
 }
 
-const char *GetDataVectorString(void *dataBuffer, size_t typeSize,
+const char *GetDataVectorString(const void *dataBuffer, size_t typeSize,
                                 size_t vecSize, char *buffer)
 {
     static char scratch[1024];
@@ -306,7 +306,7 @@ const char *GetDataVectorString(void *dataBuffer, size_t typeSize,
 
     if (buffer == NULL) buffer = scratch;
 
-    unsigned char *p = (unsigned char *)dataBuffer;
+    const unsigned char *p = (const unsigned char *)dataBuffer;
     char *bPtr;
 
     buffer[0] = 0;
@@ -670,6 +670,7 @@ cl_int OutputBuildLogs(cl_program program, cl_uint num_devices,
 const char *subtests_to_skip_with_offline_compiler[] = {
     "get_kernel_arg_info",
     "binary_create",
+    "binary_create_with_header",
     "load_program_source",
     "load_multistring_source",
     "load_two_kernel_source",
@@ -717,6 +718,7 @@ const char *subtests_to_skip_with_offline_compiler[] = {
     "execute_after_simple_compile_and_link_no_device_info",
     "execute_after_simple_library_with_link",
     "execute_after_two_file_link",
+    "link_error_returns_program",
     "simple_compile_only",
     "simple_compile_with_callback",
     "simple_library_only",
