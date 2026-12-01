@@ -112,7 +112,7 @@ cl_int getSupportedFormats(cl_context context, cl_mem_flags base,
     return CL_SUCCESS;
 }
 
-int test_create_buffer(cl_context context, bool with_props)
+template <bool with_props> int test_create_buffer(cl_context context)
 {
     const char *api_name =
         with_props ? "clCreateBufferWithProperties" : "clCreateBuffer";
@@ -146,7 +146,7 @@ int test_create_buffer(cl_context context, bool with_props)
     return TEST_PASS;
 }
 
-int test_create_image(cl_context context, bool with_props)
+template <bool with_props> int test_create_image(cl_context context)
 {
     const char *api_name =
         with_props ? "clCreateImageWithProperties" : "clCreateImage";
@@ -207,14 +207,14 @@ int test_create_image(cl_context context, bool with_props)
 // CL_INVALID_VALUE.
 REGISTER_TEST(negative_create_buffer)
 {
-    return test_create_buffer(context, false);
+    return test_create_buffer<false>(context);
 }
 
 // clCreateBufferWithProperties must reject CL_MEM_KERNEL_READ_AND_WRITE with
 // CL_INVALID_VALUE.
 REGISTER_TEST_VERSION(negative_create_buffer_with_properties, Version(3, 0))
 {
-    return test_create_buffer(context, true);
+    return test_create_buffer<true>(context);
 }
 
 // clCreateImage must reject CL_MEM_KERNEL_READ_AND_WRITE with
@@ -223,7 +223,7 @@ REGISTER_TEST(negative_create_image)
 {
     PASSIVE_REQUIRE_IMAGE_SUPPORT(device);
 
-    return test_create_image(context, false);
+    return test_create_image<false>(context);
 }
 
 // clCreateImageWithProperties must reject CL_MEM_KERNEL_READ_AND_WRITE with
@@ -232,5 +232,5 @@ REGISTER_TEST_VERSION(negative_create_image_with_properties, Version(3, 0))
 {
     PASSIVE_REQUIRE_IMAGE_SUPPORT(device);
 
-    return test_create_image(context, true);
+    return test_create_image<true>(context);
 }
