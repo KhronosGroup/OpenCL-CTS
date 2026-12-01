@@ -286,10 +286,10 @@ int test_atomic_function(cl_device_id deviceID, cl_context context,
     void *startValue;
     if (typeSize == 4)
         startValue = useUnsignedFns ? (void *)&testFns.mUIntStartValue
-                                : (void *)&testFns.mIntStartValue;
+                                    : (void *)&testFns.mIntStartValue;
     else
         startValue = useUnsignedFns ? (void *)&testFns.mULongStartValue
-                                : (void *)&testFns.mLongStartValue;
+                                    : (void *)&testFns.mLongStartValue;
 
     for (size_t i = 0; i < numDestItems; i++)
         memcpy(destItems.data() + i * typeSize, startValue, typeSize);
@@ -883,7 +883,8 @@ REGISTER_TEST(atomic_xchg)
     return errors;
 }
 
-template<typename T> void test_atomic_gen(size_t size, T *startRefValues, MTdata d)
+template <typename T>
+void test_atomic_gen(size_t size, T *startRefValues, MTdata d)
 {
     for (size_t i = 0; i < size; i++)
         if constexpr (sizeof(T) == 4)
