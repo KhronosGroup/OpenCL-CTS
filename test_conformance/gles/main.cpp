@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
+#ifdef GLES_IS_SUPPORTED
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -39,14 +40,17 @@ static cl_context        sCurrentContext = NULL;
 
 
 #define TEST_FN_REDIRECT( fn ) ADD_TEST( redirect_##fn )
-#define TEST_FN_REDIRECTOR( fn ) \
-int test_redirect_##fn(cl_device_id device, cl_context context, cl_command_queue queue, int numElements )    \
-{ \
-    int error; \
-    clCommandQueueWrapper realQueue = clCreateCommandQueue( sCurrentContext, device, 0, &error ); \
-    test_error( error, "Unable to create command queue" );    \
-    return test_##fn( device, sCurrentContext, realQueue, numElements ); \
-}
+#define TEST_FN_REDIRECTOR(fn)                                                 \
+    int test_redirect_##fn(cl_device_id device, cl_context context,            \
+                           cl_command_queue queue, int numElements,            \
+                           void *args)                                         \
+    {                                                                          \
+        int error;                                                             \
+        clCommandQueueWrapper realQueue =                                      \
+            clCreateCommandQueue(sCurrentContext, device, 0, &error);          \
+        test_error(error, "Unable to create command queue");                   \
+        return test_##fn(device, sCurrentContext, realQueue, numElements);     \
+    }
 
 TEST_FN_REDIRECTOR( buffers )
 TEST_FN_REDIRECTOR( buffers_getinfo )
@@ -93,11 +97,12 @@ const int test_num = ARRAY_SIZE( test_list );
 #ifdef GL_ES_VERSION_3_0
 const int test_num32 = ARRAY_SIZE( test_list32 );
 #endif
-
+#endif
 
 int main(int argc, const char *argv[])
 {
   int error = 0;
+#ifdef GLES_IS_SUPPORTED
   cl_platform_id platform_id = NULL;
   /* To keep it simple, use a static allocation of 32 argv pointers.
      argc is not expected to go beyond 32 */
@@ -376,5 +381,6 @@ cleanup:
 
     delete glEnv;
 
+#endif
     return error;
 }

@@ -35,7 +35,7 @@ static test_status parseArgs(int &argc, const char *argv[],
                              std::vector<std::string> &removed_args,
                              std::string &help)
 {
-    std::vector<const char *> argList;
+    std::vector<const char *> argList{ argv[0] };
     for (int i = 1; i < argc; i++)
     {
         if (strcmp(argv[i], "-strict") == 0)
@@ -56,8 +56,6 @@ int main(int argc, const char *argv[])
 {
     PrimeNumbers::generatePrimeNumbers(100000);
 
-    return runTestHarnessWithCheckAndParse(
-        argc, argv, test_registry::getInstance().num_tests(),
-        test_registry::getInstance().definitions(), false, false, InitCL,
-        parseArgs);
+    return runTestHarnessWithCheckAndParse(argc, argv, false, false, InitCL,
+                                           parseArgs);
 }

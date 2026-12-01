@@ -14,9 +14,12 @@
 // limitations under the License.
 //
 
+#ifdef VULKAN_IS_SUPPORTED
 #include <vulkan_interop_common.hpp>
 #include <opencl_vulkan_wrapper.hpp>
 #include <vulkan_wrapper.hpp>
+#endif
+
 #if !defined(__APPLE__)
 #include <CL/cl.h>
 #include <CL/cl_ext.h>
@@ -30,12 +33,12 @@
 #include <iostream>
 #include <string.h>
 #include <inttypes.h>
+
 #include "harness/testHarness.h"
 #include "harness/typeWrappers.h"
 #include "harness/deviceInfo.h"
 
 #include "vulkan_test_base.h"
-#include "opencl_vulkan_wrapper.hpp"
 
 namespace {
 
@@ -48,23 +51,15 @@ struct ConsistencyExternalImage1DTest : public VulkanTestBase
 
     cl_int Run() override
     {
+#ifdef _WIN32
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+#else
+        REQUIRE_EXTENSION(CL_KHR_EXTERNAL_MEMORY_OPAQUE_FD_EXTENSION_NAME);
+#endif
+
+#ifdef VULKAN_IS_SUPPORTED
         cl_int errNum = CL_SUCCESS;
 
-#ifdef _WIN32
-        if (!is_extension_available(device, "cl_khr_external_memory_win32"))
-        {
-            throw std::runtime_error(
-                "Device does not support"
-                "cl_khr_external_memory_win32 extension \n");
-        }
-#else
-        if (!is_extension_available(device, "cl_khr_external_memory_opaque_fd"))
-        {
-            log_info("Device does not support "
-                     "cl_khr_external_memory_opaque_fd extension \n");
-            return TEST_SKIPPED_ITSELF;
-        }
-#endif
         uint32_t width = 256;
         cl_image_desc image_desc;
         memset(&image_desc, 0x0, sizeof(cl_image_desc));
@@ -165,13 +160,6 @@ struct ConsistencyExternalImage1DTest : public VulkanTestBase
 
         clMemWrapper image;
 
-        // Pass valid properties, image_desc and image_format
-        image = clCreateImageWithProperties(
-            context, extMemProperties.data(), CL_MEM_READ_WRITE, &img_format,
-            &image_desc, NULL /* host_ptr */, &errNum);
-        test_error(errNum, "Unable to create Image with Properties");
-        image.reset();
-
         // Passing image_format as NULL
         image = clCreateImageWithProperties(context, extMemProperties.data(),
                                             CL_MEM_READ_WRITE, NULL,
@@ -193,7 +181,16 @@ struct ConsistencyExternalImage1DTest : public VulkanTestBase
                            "when image desc passed as NULL");
         image.reset();
 
+        // Pass valid properties, image_desc and image_format
+        image = clCreateImageWithProperties(
+            context, extMemProperties.data(), CL_MEM_READ_WRITE, &img_format,
+            &image_desc, NULL /* host_ptr */, &errNum);
+        test_error(errNum, "Unable to create Image with Properties");
+
         return TEST_PASS;
+#else
+        return TEST_FAIL;
+#endif
     }
 };
 }
