@@ -17,6 +17,7 @@
 #include "harness/math_function_list.h"
 #include "sleep.h"
 #include "utility.h"
+#include "common.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -104,6 +105,8 @@ static MTdataHolder gMTdata;
 cl_device_fp_config gFloatCapabilities = 0;
 int gWimpyReductionFactor = 32;
 int gVerboseBruteForce = 0;
+
+bool gTestAll = false;
 
 cl_half_rounding_mode gHalfRoundingMode = CL_HALF_RTE;
 
@@ -376,9 +379,8 @@ int main(int argc, const char *argv[])
     FPU_mode_type oldMode;
     DisableFTZ(&oldMode);
 
-    int ret = runTestHarnessWithCheckAndParse(
-        argc, argv, test_registry::getInstance().num_tests(),
-        test_registry::getInstance().definitions(), true, 0, InitCL, ParseArgs);
+    int ret =
+        runTestHarnessWithCheckAndParse(argc, argv, true, 0, InitCL, ParseArgs);
 
     RestoreFPState(&oldMode);
 
@@ -405,6 +407,7 @@ static test_status ParseArgs(int &argc, const char *argv[],
         -e     Toggle test as derived implementations for fast relaxed math precision. (Default: on)
         -l     link check only (make sure functions are present, skip accuracy checks.)
         -s     Stop on error
+        -a     Test 2^32 values, not just special & random values. (Default: off)
         -[2^n] Set wimpy reduction factor, recommended range of n is 1-10, default factor()"
         + std::to_string(gWimpyReductionFactor) + R"()
         -b     Fill buffers on host instead of device. (Default: off)
@@ -428,7 +431,6 @@ static test_status ParseArgs(int &argc, const char *argv[],
         const char *arg = argv[i];
         if (NULL == arg) break;
 
-        vlog("\t%s", arg);
         int optionFound = 0;
         removed_args.push_back(argv[i]);
         if (arg[0] == '-')
@@ -439,6 +441,8 @@ static test_status ParseArgs(int &argc, const char *argv[],
                 optionFound = 1;
                 switch (*arg)
                 {
+                    case 'a': gTestAll ^= 1; break;
+
                     case 'd': gHasDouble ^= 1; break;
 
                     case 'e': gFastRelaxedDerived ^= 1; break;
@@ -520,6 +524,24 @@ static test_status ParseArgs(int &argc, const char *argv[],
     }
     update_argc_argv_from_args_list(argList, argc, argv);
 
+    gMTdata = MTdataHolder(gRandomSeed);
+
+    return TEST_PASS;
+}
+
+static void CL_CALLBACK bruteforce_notify_callback(const char *errinfo,
+                                                   const void *private_info,
+                                                   size_t cb, void *user_data)
+{
+    vlog("%s  (%p, %zd, %p)\n", errinfo, private_info, cb, user_data);
+}
+
+test_status InitCL(cl_device_id device)
+{
+    int error;
+    uint32_t i;
+    cl_device_type device_type;
+
     PrintArch();
 
     if (gWimpyMode)
@@ -542,24 +564,6 @@ static test_status ParseArgs(int &argc, const char *argv[],
 
     vlog("\n---------------------------------------------------------------"
          "--------------------------------------------\n");
-
-    gMTdata = MTdataHolder(gRandomSeed);
-
-    return TEST_PASS;
-}
-
-static void CL_CALLBACK bruteforce_notify_callback(const char *errinfo,
-                                                   const void *private_info,
-                                                   size_t cb, void *user_data)
-{
-    vlog("%s  (%p, %zd, %p)\n", errinfo, private_info, cb, user_data);
-}
-
-test_status InitCL(cl_device_id device)
-{
-    int error;
-    uint32_t i;
-    cl_device_type device_type;
 
     // This takes a while, so prevent the machine from going to sleep.
     PreventSleep();
@@ -877,6 +881,8 @@ test_status InitCL(cl_device_id device)
                  "Running single threaded.\n");
         }
     }
+
+    initInputCount(gWimpyReductionFactor);
 
     return TEST_PASS;
 }
