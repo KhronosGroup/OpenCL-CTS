@@ -541,7 +541,8 @@ struct UnifiedSVMCapabilities : UnifiedSVMBase
     {
         const auto caps = deviceUSVMCaps[typeIndex];
 
-        // Check for additional SVM capabilities that this test currently requires.
+        // Check for additional SVM capabilities that this test currently
+        // requires.
         if (!(caps & CL_SVM_CAPABILITY_DEVICE_READ_KHR)
             || !(caps & CL_SVM_CAPABILITY_DEVICE_WRITE_KHR))
         {
