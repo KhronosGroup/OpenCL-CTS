@@ -539,6 +539,16 @@ struct UnifiedSVMCapabilities : UnifiedSVMBase
 
     cl_int test_CL_SVM_CAPABILITY_CREATE_BUFFER_KHR(cl_uint typeIndex)
     {
+        const auto caps = deviceUSVMCaps[typeIndex];
+
+        // Check for additional SVM capabilities that this test currently requires.
+        if (!(caps & CL_SVM_CAPABILITY_DEVICE_READ_KHR)
+            || !(caps & CL_SVM_CAPABILITY_DEVICE_WRITE_KHR))
+        {
+            log_info("     skipping test due to unsupported capabilities\n");
+            return CL_SUCCESS;
+        }
+
         cl_int err;
 
         // setup
@@ -563,11 +573,11 @@ struct UnifiedSVMCapabilities : UnifiedSVMBase
         // run the kernel on the buffer
         err |= clSetKernelArg(kernel_CheckAndUpdate, 0, sizeof(buf), &buf);
         err |= clSetKernelArg(kernel_CheckAndUpdate, 1, sizeof(value), &value);
-        cl_uint one = 1;
+        const cl_uint one = 1;
         err |= clSetKernelArg(kernel_CheckAndUpdate, 2, sizeof(one), &one);
         test_error(err, "could not set kernel arguments");
 
-        size_t global_work_size = 1;
+        const size_t global_work_size = 1;
         err = clEnqueueNDRangeKernel(queue, kernel_CheckAndUpdate, 1, nullptr,
                                      &global_work_size, nullptr, 0, nullptr,
                                      nullptr);
