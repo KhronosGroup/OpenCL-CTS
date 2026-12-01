@@ -45,20 +45,15 @@ struct MutableCommandFullDispatch : InfoMutableCommandBufferTest
 
     bool Skip() override
     {
+        if (InfoMutableCommandBufferTest::Skip()) return true;
+
         cl_mutable_dispatch_fields_khr requested =
             CL_MUTABLE_DISPATCH_GLOBAL_OFFSET_KHR
             | CL_MUTABLE_DISPATCH_GLOBAL_SIZE_KHR
             | CL_MUTABLE_DISPATCH_LOCAL_SIZE_KHR
             | CL_MUTABLE_DISPATCH_ARGUMENTS_KHR
             | CL_MUTABLE_DISPATCH_EXEC_INFO_KHR;
-
-
-        cl_int error =
-            clGetDeviceInfo(device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                            sizeof(available_caps), &available_caps, nullptr);
-        test_error(error, "clGetDeviceInfo failed");
-
-        available_caps &= requested;
+        available_caps = mutable_capabilities & requested;
 
         cl_device_svm_capabilities svm_caps;
         bool svm_capabilities =
@@ -69,8 +64,7 @@ struct MutableCommandFullDispatch : InfoMutableCommandBufferTest
         if (!svm_capabilities)
             available_caps &= ~CL_MUTABLE_DISPATCH_EXEC_INFO_KHR;
 
-        // require at least one mutable capabillity
-        return (available_caps == 0) || InfoMutableCommandBufferTest::Skip();
+        return (available_caps == 0);
     }
 
     // setup kernel program specific for command buffer with full mutable
