@@ -469,7 +469,13 @@
     "test_spirv_new": {
         "": {
             "op_vector_half8_extract": "pass",
-            "op_vector_times_scalar_half": "pass"
+            "op_vector_times_scalar_half": "pass",
+            "struct_handling_function_arg_ptr": "pass",
+            "struct_handling_function_arg_val": "pass",
+            "struct_handling_function_ret_ptr": "pass",
+            "struct_handling_function_ret_val": "pass",
+            "struct_handling_kernel_arg_ptr": "pass",
+            "struct_handling_kernel_arg_val": "pass"
         }
     },
     "test_subgroups": {
@@ -497,16 +503,6 @@
             "test_image_multiple_queue": "skip",
             "test_image_single_queue": "skip",
             "test_platform_info": "skip"
-        }
-    },
-    "test_spirv_new": {
-        "": {
-            "struct_handling_function_arg_ptr": "pass",
-            "struct_handling_function_arg_val": "pass",
-            "struct_handling_function_ret_ptr": "pass",
-            "struct_handling_function_ret_val": "pass",
-            "struct_handling_kernel_arg_ptr": "pass",
-            "struct_handling_kernel_arg_val": "pass"            
         }
     }
 }

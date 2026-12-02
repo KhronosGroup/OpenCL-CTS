@@ -561,6 +561,16 @@
             "other_data_types": "skip"
         }
     },
+    "test_spirv_new": {
+        "": {
+            "struct_handling_function_arg_ptr": "skip",
+            "struct_handling_function_arg_val": "skip",
+            "struct_handling_function_ret_ptr": "skip",
+            "struct_handling_function_ret_val": "skip",
+            "struct_handling_kernel_arg_ptr": "skip",
+            "struct_handling_kernel_arg_val": "skip"
+        }
+    },
     "test_subgroups": {
         "": {
             "ifp_core": "skip",
