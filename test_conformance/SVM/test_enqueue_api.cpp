@@ -15,11 +15,13 @@
 //
 #include "common.h"
 #include "harness/mt19937.h"
+#include "harness/conversions.h"
 
 #include <vector>
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <memory>
 
 #if !defined(_WIN32)
 #include <unistd.h>
@@ -31,23 +33,6 @@ typedef struct
   cl_uint num_svm_pointers;
   std::vector<void *> svm_pointers;
 } CallbackData;
-
-void generate_data(std::vector<cl_uchar> &data, size_t size, MTdata seed)
-{
-  cl_uint randomData = genrand_int32(seed);
-  cl_uint bitsLeft = 32;
-
-  for( size_t i = 0; i < size; i++ )
-  {
-    if( 0 == bitsLeft)
-    {
-      randomData = genrand_int32(seed);
-      bitsLeft = 32;
-    }
-    data[i] = (cl_uchar)( randomData & 255 );
-    randomData >>= 8; randomData -= 8;
-  }
-}
 
 //callback which will be passed to clEnqueueSVMFree command
 void CL_CALLBACK callback_svm_free(cl_command_queue queue, cl_uint num_svm_pointers, void * svm_pointers[], void * user_data)
@@ -133,13 +118,17 @@ REGISTER_TEST(svm_enqueue_api)
             // generate initial data
             std::vector<cl_uchar> fillData0(typeSizes[i]),
                 fillData1(typeSizes[i]);
-            generate_data(fillData0, typeSizes[i], seed);
-            generate_data(fillData1, typeSizes[i], seed);
+            generate_random_data(kUChar, fillData0.size(), seed,
+                                 fillData0.data());
+            generate_random_data(kUChar, fillData1.size(), seed,
+                                 fillData1.data());
             size_t data_size = elementNum * typeSizes[i];
             std::vector<cl_uchar> srcHostData(data_size, 0);
             std::vector<cl_uchar> dstHostData(data_size, 0);
-            generate_data(srcHostData, srcHostData.size(), seed);
-            generate_data(dstHostData, dstHostData.size(), seed);
+            generate_random_data(kUChar, srcHostData.size(), seed,
+                                 srcHostData.data());
+            generate_random_data(kUChar, dstHostData.size(), seed,
+                                 dstHostData.data());
 
             cl_uchar *srcBuffer = (cl_uchar *)clSVMAlloc(
                 context, CL_MEM_READ_WRITE, data_size, 0);
@@ -350,4 +339,69 @@ REGISTER_TEST(svm_enqueue_api)
     }
 
     return 0;
+}
+
+// Tests corrupting the pattern before clEnqueueSVMMemFill is executed
+REGISTER_TEST(svm_memfill_pattern_lifetime)
+{
+    constexpr cl_int FILL_PATTERN = 0x12345678;
+
+    clContextWrapper contextWrapper = nullptr;
+    clCommandQueueWrapper queues[MAXQ];
+    cl_uint num_devices = 0;
+    cl_int err = CL_SUCCESS;
+
+    const size_t svm_size = num_elements * sizeof(cl_int);
+
+    clSVMWrapper svm_ptr;
+    cl_int pattern = FILL_PATTERN;
+    clEventWrapper user_event;
+
+    err =
+        create_cl_objects(device, nullptr, &contextWrapper, nullptr, &queues[0],
+                          &num_devices, CL_DEVICE_SVM_COARSE_GRAIN_BUFFER);
+    test_error_fail(err, "Failed to create cl objects");
+
+    context = contextWrapper;
+    queue = queues[0];
+
+    svm_ptr = clSVMWrapper(context, svm_size, CL_MEM_READ_WRITE);
+    test_assert_error(svm_ptr(), "clSVMAlloc failed");
+
+    user_event = clCreateUserEvent(context, &err);
+    test_error_fail(err, "clCreateUserEvent failed");
+
+    err = clEnqueueSVMMemFill(queue, svm_ptr(), &pattern, sizeof(cl_int),
+                              svm_size, 1, &user_event, nullptr);
+    test_error_fail(err, "clEnqueueSVMMemFill failed");
+
+    /* corrupt pattern while command is blocked */
+    pattern = static_cast<cl_int>(0xDEADBEEF);
+
+    err = clSetUserEventStatus(user_event, CL_COMPLETE);
+    test_error_fail(err, "clSetUserEventStatus failed");
+
+    err = clEnqueueSVMMap(queue, CL_TRUE, CL_MAP_READ, svm_ptr(), svm_size, 0,
+                          nullptr, nullptr);
+    test_error_fail(err, "clEnqueueSVMMap failed");
+
+    cl_int *svm_data = static_cast<cl_int *>(svm_ptr());
+    for (size_t i = 0; i < num_elements; i++)
+    {
+        if (svm_data[i] != FILL_PATTERN)
+        {
+            log_error("Verification failed at index %zu: expected 0x%08x, got "
+                      "0x%08x\n",
+                      i, FILL_PATTERN, svm_data[i]);
+            return TEST_FAIL;
+        }
+    }
+
+    err = clEnqueueSVMUnmap(queue, svm_ptr(), 0, nullptr, nullptr);
+    test_error_fail(err, "clEnqueueSVMUnmap failed");
+
+    err = clFinish(queue);
+    test_error_fail(err, "clFinish failed");
+
+    return TEST_PASS;
 }
