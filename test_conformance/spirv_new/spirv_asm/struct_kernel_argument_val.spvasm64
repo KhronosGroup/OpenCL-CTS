@@ -5,7 +5,6 @@
                OpMemoryModel Physical64 OpenCL
                OpEntryPoint Kernel %kernel "kernel_arg_val"
                OpDecorate %dst Alignment 4
-               OpDecorate %s Alignment 4
        %uint = OpTypeInt 32 0
      %uint_0 = OpConstant %uint 0
      %uint_1 = OpConstant %uint 1

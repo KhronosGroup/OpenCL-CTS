@@ -37,9 +37,9 @@ static int test_struct_helper(cl_device_id deviceID, cl_context context,
                                       sizeof(result), &result, &error);
     SPIRV_CHECK_ERROR(error, "Failed to create dst buffer");
 
-    // Unconditionally pass the data as an int2, which should work both for
-    // structure and int2 arguments.
-    const cl_uint2 arg = { 123, 456 };
+    // Unconditionally pass the data as a uint2, which should work both for
+    // structure and uint2 vector arguments.
+    const cl_uint2 arg = { { 123, 456 } };
     error |= clSetKernelArg(kernel, 0, sizeof(dst), &dst);
     error |= clSetKernelArg(kernel, 1, sizeof(arg), &arg);
     SPIRV_CHECK_ERROR(error, "Failed to set kernel args");
