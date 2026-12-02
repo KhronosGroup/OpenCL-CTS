@@ -240,63 +240,74 @@ static int test_strided_copy_all_types(cl_device_id deviceID,
     std::vector<ExplicitType> vecType = { kChar,  kUChar, kShort, kUShort,
                                           kInt,   kUInt,  kLong,  kULong,
                                           kFloat, kHalf,  kDouble };
-    unsigned int size, typeIndex, stride;
-    std::vector<unsigned int> vecSizes;
-    std::vector<unsigned int> strideSizes;
+    std::vector<unsigned int> vecSizes = { 1, 2, 3, 4, 8, 16 };
+    std::vector<unsigned int> strideSizes = { 1, 3, 4, 5 };
 
-    if (gUseDataType)
+    if (!gVecType.empty())
     {
         log_info("WARNING: Running subset of data types !\n");
         vecType = gVecType;
     }
 
-    if (gUseVectorSize)
+    if (!gVecSizes.empty())
     {
-        log_info("WARNING: Running for vector size: %d only !\n",
-                 gUseVectorSize);
-        vecSizes.assign({ gUseVectorSize, 0 });
+        log_info("WARNING: Running subset of vector sizes !\n");
+        vecSizes = gVecSizes;
     }
-    else
+
+    if (!gStrides.empty())
     {
-        vecSizes.assign({ 1, 2, 3, 4, 8, 16, 0 });
-    }
-    if (gUseStride)
-    {
-        log_info("WARNING: Running for stride: %d only !\n", gUseStride);
-        strideSizes.assign({ gUseStride, 0 });
-    }
-    else
-    {
-        strideSizes.assign({ 1, 3, 4, 5, 0 });
+        log_info("WARNING: Running subset of strides !\n");
+        strideSizes = gStrides;
     }
 
     int errors = 0;
+    unsigned int typesRun = 0;
 
     bool fp16Support = is_extension_available(deviceID, "cl_khr_fp16");
     bool fp64Support = is_extension_available(deviceID, "cl_khr_fp64");
 
-    for (typeIndex = 0; typeIndex < vecType.size(); typeIndex++)
+    for (ExplicitType type : vecType)
     {
-        if (( vecType[ typeIndex ] == kLong || vecType[ typeIndex ] == kULong ) && !gHasLong )
-            continue;
-        else if (vecType[typeIndex] == kDouble && !fp64Support)
-            continue;
-        else if (vecType[typeIndex] == kHalf && !fp16Support)
-            continue;
-
-        for( size = 0; vecSizes[ size ] != 0; size++ )
+        if ((type == kLong || type == kULong) && !gHasLong)
         {
-            for( stride = 0; strideSizes[ stride ] != 0; stride++)
+            log_info("Skipping %s: 64-bit integers are not supported\n",
+                     get_explicit_type_name(type));
+            continue;
+        }
+        else if (type == kDouble && !fp64Support)
+        {
+            log_info("Skipping %s: cl_khr_fp64 is not supported\n",
+                     get_explicit_type_name(type));
+            continue;
+        }
+        else if (type == kHalf && !fp16Support)
+        {
+            log_info("Skipping %s: cl_khr_fp16 is not supported\n",
+                     get_explicit_type_name(type));
+            continue;
+        }
+
+        typesRun++;
+        for (unsigned int vecSize : vecSizes)
+        {
+            for (unsigned int stride : strideSizes)
             {
-                if (test_strided_copy( deviceID, context, queue, kernelCode, vecType[typeIndex], vecSizes[size], strideSizes[stride] ))
+                if (test_strided_copy(deviceID, context, queue, kernelCode,
+                                      type, vecSize, stride))
                 {
                     errors++;
                 }
             }
         }
     }
-    if (errors)
-        return -1;
+    if (errors) return -1;
+    if (typesRun == 0)
+    {
+        log_info("None of the selected data types are supported by the "
+                 "device\n");
+        return TEST_SKIPPED_ITSELF;
+    }
     return 0;
 }
 

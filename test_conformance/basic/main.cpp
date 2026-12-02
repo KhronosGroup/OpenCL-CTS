@@ -17,16 +17,17 @@
 #include "harness/deviceInfo.h"
 #include "harness/kernelHelpers.h"
 #include "harness/testHarness.h"
-#include "harness/parseParameters.h"
 
 #include <CL/cl_half.h>
+#include <cstring>
+#include <initializer_list>
+#include <string>
 #include "testBase.h"
 
 cl_half_rounding_mode halfRoundingMode = CL_HALF_RTE;
-int gUseDataType = 0;
-unsigned int gUseVectorSize = 0;
-unsigned int gUseStride = 0;
-std::vector<ExplicitType> gVecType = {};
+std::vector<ExplicitType> gVecType;
+std::vector<unsigned int> gVecSizes;
+std::vector<unsigned int> gStrides;
 
 test_status InitCL(cl_device_id device)
 {
@@ -50,6 +51,42 @@ test_status InitCL(cl_device_id device)
     }
 
     return TEST_PASS;
+}
+
+// Consume `arg` if it names one of the data types tested by the async copy,
+// prefetch and async strided copy tests.
+static bool parseDataType(const char *arg)
+{
+    static const ExplicitType dataTypes[] = { kChar,  kUChar, kShort, kUShort,
+                                              kInt,   kUInt,  kLong,  kULong,
+                                              kFloat, kHalf,  kDouble };
+    for (ExplicitType type : dataTypes)
+    {
+        if (strcmp(arg, get_explicit_type_name(type)) == 0)
+        {
+            gVecType.push_back(type);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Consume `arg` if it is `prefix` followed by one of the `allowed` values,
+// e.g. "v4" for vector size 4 or "s3" for stride 3.
+static bool parsePrefixedValue(const char *arg, char prefix,
+                               std::initializer_list<unsigned int> allowed,
+                               std::vector<unsigned int> &values)
+{
+    if (arg[0] != prefix) return false;
+    for (unsigned int value : allowed)
+    {
+        if (std::to_string(value) == arg + 1)
+        {
+            values.push_back(value);
+            return true;
+        }
+    }
+    return false;
 }
 
 static test_status parseArgs(int &argc, const char *argv[],
@@ -78,12 +115,13 @@ static test_status parseArgs(int &argc, const char *argv[],
           test_basic async_copy_local_to_global float v4
           test_basic prefetch int uint v2
           test_basic async_strided_copy_global_to_local uchar s4 v1
-          test_basic async_strided_copy_local_to_global char s3 v4
+          test_basic async_strided_copy_local_to_global char s3 s5 v4 v8
 
         Notes:
-          Choose exactly one vector size: v1|v2|v3|v4|v8|v16.
-          You can include multiple data types (e.g., char int).
-          For strided variants, include exactly one stride: s1|s3|s4|s5.
+          All options are optional and can be combined. Each one can be
+          given more than once (e.g., char int, v2 v4 or s1 s3) to test
+          several values. If an option is not given, all of its values
+          are tested.
 )";
 
     kept_args.push_back(argv[0]);
@@ -91,105 +129,15 @@ static test_status parseArgs(int &argc, const char *argv[],
     // and leaving the rest (test names, device type, etc.) for the harness.
     for (int i = 1; i < argc; i++)
     {
-        removed_args.push_back(argv[i]);
-        if (strcmp(argv[i], "char") == 0)
+        if (parseDataType(argv[i])
+            || parsePrefixedValue(argv[i], 'v', { 1, 2, 3, 4, 8, 16 },
+                                  gVecSizes)
+            || parsePrefixedValue(argv[i], 's', { 1, 3, 4, 5 }, gStrides))
         {
-            gUseDataType = 1;
-            gVecType.push_back(kChar);
-        }
-        else if (strcmp(argv[i], "uchar") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kUChar);
-        }
-        else if (strcmp(argv[i], "short") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kShort);
-        }
-        else if (strcmp(argv[i], "ushort") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kUShort);
-        }
-        else if (strcmp(argv[i], "int") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kInt);
-        }
-        else if (strcmp(argv[i], "uint") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kUInt);
-        }
-        else if (strcmp(argv[i], "long") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kLong);
-        }
-        else if (strcmp(argv[i], "ulong") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kULong);
-        }
-        else if (strcmp(argv[i], "float") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kFloat);
-        }
-        else if (strcmp(argv[i], "half") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kHalf);
-        }
-        else if (strcmp(argv[i], "double") == 0)
-        {
-            gUseDataType = 1;
-            gVecType.push_back(kDouble);
-        }
-        else if (strcmp(argv[i], "v1") == 0)
-        {
-            gUseVectorSize = 1;
-        }
-        else if (strcmp(argv[i], "v2") == 0)
-        {
-            gUseVectorSize = 2;
-        }
-        else if (strcmp(argv[i], "v3") == 0)
-        {
-            gUseVectorSize = 3;
-        }
-        else if (strcmp(argv[i], "v4") == 0)
-        {
-            gUseVectorSize = 4;
-        }
-        else if (strcmp(argv[i], "v8") == 0)
-        {
-            gUseVectorSize = 8;
-        }
-        else if (strcmp(argv[i], "v16") == 0)
-        {
-            gUseVectorSize = 16;
-        }
-        else if (strcmp(argv[i], "s1") == 0)
-        {
-            gUseStride = 1;
-        }
-        else if (strcmp(argv[i], "s3") == 0)
-        {
-            gUseStride = 3;
-        }
-        else if (strcmp(argv[i], "s4") == 0)
-        {
-            gUseStride = 4;
-        }
-        else if (strcmp(argv[i], "s5") == 0)
-        {
-            gUseStride = 5;
+            removed_args.push_back(argv[i]);
         }
         else
         {
-            removed_args.pop_back();
             kept_args.push_back(argv[i]);
         }
     }
