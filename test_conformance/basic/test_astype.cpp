@@ -18,11 +18,13 @@
 #include "harness/stringHelpers.h"
 #include "harness/typeWrappers.h"
 
+#include <float.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <algorithm>
 #include <vector>
 // clang-format off
 
@@ -43,7 +45,45 @@ extension,
 "    ", strStore,
 "}\n"};
 
+static const char *address_type_kernel_pattern =
+    R"CLC(__kernel void test_fn(__global %s *src, __global %s *dst)
+{
+    size_t tid = get_global_id(0);
+    dst[tid] = as_%s(src[tid]);
+}
+)CLC";
+
 // clang-format on
+
+static int verify_astype_results(const char *expected, const char *actual,
+                                 size_t expectedStride, size_t actualStride,
+                                 size_t sourceTypeSize, int numElements,
+                                 const std::string &operation)
+{
+    const size_t compareSize = std::min(expectedStride, actualStride);
+    const size_t compareVecSize = compareSize / sourceTypeSize;
+
+    for (int i = 0; i < numElements; i++)
+    {
+        if (memcmp(expected + i * expectedStride, actual + i * actualStride,
+                   compareSize)
+            != 0)
+        {
+            char expectedString[1024], actualString[1024];
+            log_error("ERROR: Data sample %d of %d for %s did not validate "
+                      "(expected {%s}, got {%s})\n",
+                      i, numElements, operation.c_str(),
+                      GetDataVectorString(expected + i * expectedStride,
+                                          sourceTypeSize, compareVecSize,
+                                          expectedString),
+                      GetDataVectorString(actual + i * actualStride,
+                                          sourceTypeSize, compareVecSize,
+                                          actualString));
+            return 1;
+        }
+    }
+    return 0;
+}
 
 static int test_astype_set(cl_device_id device, cl_context context,
                            cl_command_queue queue, ExplicitType inVecType,
@@ -137,10 +177,6 @@ static int test_astype_set(cl_device_id device, cl_context context,
 
     char *expected = &inBuffer.front();
     char *actual = &outBuffer.front();
-    size_t compSize = typeSize*vecSize;
-    if(outTypeSize*outVecSize < compSize) {
-        compSize = outTypeSize*outVecSize;
-    }
 
     if(outVecSize == 4 && vecSize == 3)
     {
@@ -156,25 +192,86 @@ static int test_astype_set(cl_device_id device, cl_context context,
         return 0;
     }
 
-    for( int i = 0; i < numElements; i++ )
+    std::string operation =
+        str_sprintf("as_%s%s(%s%s)", get_explicit_type_name(outVecType),
+                    sizeNames[outVecSize], get_explicit_type_name(inVecType),
+                    sizeNames[vecSize]);
+    return verify_astype_results(expected, actual, typeSize * vecSize,
+                                 outTypeSize * outVecSize, typeSize,
+                                 numElements, operation);
+}
+
+static int test_astype_address_type(cl_context context, cl_command_queue queue,
+                                    const char *destinationType,
+                                    ExplicitType storageExplicitType,
+                                    int numElements)
+{
+    const char *storageType = get_explicit_type_name(storageExplicitType);
+    std::string kernelSource =
+        str_sprintf(address_type_kernel_pattern, storageType, destinationType,
+                    destinationType);
+    if (storageExplicitType == kDouble)
+        kernelSource.insert(0,
+                            "#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n");
+    const char *source = kernelSource.c_str();
+    clProgramWrapper program;
+    clKernelWrapper kernel;
+    int error = create_single_kernel_helper(context, &program, &kernel, 1,
+                                            &source, "test_fn");
+    test_error(error, "Unable to create testing kernel");
+
+    const size_t elementSize = get_explicit_type_size(storageExplicitType);
+    const size_t bufferSize = elementSize * numElements;
+    std::vector<char> input(bufferSize);
+    std::vector<char> output(bufferSize);
+    MTdataHolder d(gRandomSeed);
+    generate_random_data(storageExplicitType, numElements, d, input.data());
+    // First input value checks bit preservation with many bits set.
+    if (storageExplicitType == kFloat)
     {
-        if( memcmp( expected, actual, compSize ) != 0 )
-        {
-            char expectedString[ 1024 ], actualString[ 1024 ];
-            log_error( "ERROR: Data sample %d of %d for as_%s%d( %s%d ) did not validate (expected {%s}, got {%s})\n",
-                      (int)i, (int)numElements, get_explicit_type_name( outVecType ), vecSize, get_explicit_type_name( inVecType ), vecSize,
-                      GetDataVectorString( expected, typeSize, vecSize, expectedString ),
-                      GetDataVectorString( actual, typeSize, vecSize, actualString ) );
-            log_error("Src is :\n%s\n----\n%d threads %d localthreads\n",
-                      kernelSource.c_str(), (int)threads[0],
-                      (int)localThreads[0]);
-            return 1;
-        }
-        expected += typeSize * vecSize;
-        actual += outTypeSize * outVecSize;
+        const cl_float value = -FLT_MAX;
+        memcpy(input.data(), &value, sizeof(value));
+    }
+    else if (storageExplicitType == kDouble)
+    {
+        const cl_double value = -DBL_MAX;
+        memcpy(input.data(), &value, sizeof(value));
+    }
+    else
+    {
+        memset(input.data(), 0xff, elementSize);
     }
 
-    return 0;
+    clMemWrapper streams[2];
+    streams[0] = clCreateBuffer(context, CL_MEM_COPY_HOST_PTR, bufferSize,
+                                input.data(), &error);
+    test_error(error, "Unable to create I/O stream");
+    streams[1] =
+        clCreateBuffer(context, CL_MEM_READ_WRITE, bufferSize, NULL, &error);
+    test_error(error, "Unable to create I/O stream");
+
+    error = clSetKernelArg(kernel, 0, sizeof(streams[0]), &streams[0]);
+    test_error(error, "Unable to set kernel argument");
+    error = clSetKernelArg(kernel, 1, sizeof(streams[1]), &streams[1]);
+    test_error(error, "Unable to set kernel argument");
+
+    size_t threads = numElements;
+    size_t localThreads;
+    error =
+        get_max_common_work_group_size(context, kernel, threads, &localThreads);
+    test_error(error, "Unable to get group size to run with");
+    error = clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &threads,
+                                   &localThreads, 0, NULL, NULL);
+    test_error(error, "Unable to run kernel");
+    error = clEnqueueReadBuffer(queue, streams[1], CL_TRUE, 0, bufferSize,
+                                output.data(), 0, NULL, NULL);
+    test_error(error, "Unable to read results");
+
+    std::string operation =
+        str_sprintf("as_%s(%s)", destinationType, storageType);
+    return verify_astype_results(input.data(), output.data(), elementSize,
+                                 elementSize, elementSize, numElements,
+                                 operation);
 }
 
 REGISTER_TEST(astype)
@@ -256,5 +353,48 @@ REGISTER_TEST(astype)
 
         }
     }
+
+    // Width of the following types depends on CL_DEVICE_ADDRESS_BITS.
+    const char *addressTypes[] = { "size_t", "ptrdiff_t", "intptr_t",
+                                   "uintptr_t" };
+    cl_uint addressBits;
+    int status = clGetDeviceInfo(device, CL_DEVICE_ADDRESS_BITS,
+                                 sizeof(addressBits), &addressBits, NULL);
+    test_error(status, "Unable to get CL_DEVICE_ADDRESS_BITS");
+    if (addressBits != 32 && addressBits != 64)
+    {
+        log_error("Unexpected CL_DEVICE_ADDRESS_BITS value: %u\n", addressBits);
+        return 1;
+    }
+
+    if (addressBits == 64 && !gHasLong)
+    {
+        log_info("Skipping long and ulong source cases: these types are not "
+                 "supported.\n");
+    }
+
+    std::vector<ExplicitType> storageTypes;
+    if (addressBits == 32)
+        storageTypes = { kInt, kUInt, kFloat };
+    else
+    {
+        if (gHasLong)
+        {
+            storageTypes.push_back(kLong);
+            storageTypes.push_back(kULong);
+        }
+        if (fp64Support) storageTypes.push_back(kDouble);
+    }
+    for (ExplicitType storageType : storageTypes)
+    {
+        for (const char *type : addressTypes)
+        {
+            log_info(" (%s->%s)\n", get_explicit_type_name(storageType), type);
+            error |= (test_astype_address_type(context, queue, type,
+                                               storageType, num_elements)
+                      != 0);
+        }
+    }
+
     return error;
 }
