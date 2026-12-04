@@ -51,9 +51,9 @@
 #include <vector>
 #include <type_traits>
 #include <cmath>
-#include <mutex>
 
 #include "basic_test_conversions.h"
+#include "conversions_data_info.h"
 
 #if defined(_M_IX86) || defined(_M_X64)
 #include <mmintrin.h>
@@ -67,39 +67,91 @@
 #endif
 #endif
 
-cl_context gContext = NULL;
-cl_command_queue gQueue = NULL;
-int gStartTestNumber = -1;
-int gEndTestNumber = 0;
-void *gIn = NULL;
-void *gRef = NULL;
-void *gAllowZ = NULL;
-void *gOut[kCallStyleCount] = { NULL };
-cl_mem gInBuffer;
-cl_mem gOutBuffers[kCallStyleCount];
-size_t gComputeDevices = 0;
-uint32_t gDeviceFrequency = 0;
+const char *gTypeNames[kTypeCount] = { "uchar",  "char",  "ushort", "short",
+                                       "uint",   "int",   "half",   "float",
+                                       "double", "ulong", "long" };
+
+const char *gRoundingModeNames[kRoundingModeCount] = { "", "_rte", "_rtp",
+                                                       "_rtn", "_rtz" };
+
+const char *gSaturationNames[kSaturationModeCount] = { "", "_sat" };
+
+const size_t gTypeSizes[kTypeCount] = {
+    sizeof(cl_uchar),  sizeof(cl_char),  sizeof(cl_ushort), sizeof(cl_short),
+    sizeof(cl_uint),   sizeof(cl_int),   sizeof(cl_half),   sizeof(cl_float),
+    sizeof(cl_double), sizeof(cl_ulong), sizeof(cl_long),
+};
+
+cl_half_rounding_mode gDefaultHalfRoundingMode = CL_HALF_RTE;
+
 int gWimpyReductionFactor = 128;
 int gSkipTesting = 0;
 int gForceFTZ = 0;
 int gIsRTZ = 0;
 int gForceHalfFTZ = 0;
 int gIsHalfRTZ = 0;
-uint32_t gSimdSize = 1;
 int gHasDouble = 0;
 int gTestDouble = 1;
 int gHasHalfs = 0;
 int gTestHalfs = 1;
 const char *sizeNames[] = { "", "", "2", "3", "4", "8", "16" };
-int vectorSizes[] = { 1, 1, 2, 3, 4, 8, 16 };
+const int vectorSizes[] = { 1, 1, 2, 3, 4, 8, 16 };
 int gMinVectorSize = 0;
 int gMaxVectorSize = sizeof(vectorSizes) / sizeof(vectorSizes[0]);
-MTdata gMTdata;
-std::vector<const char *> argList;
 bool gTestAll = false;
 
-cl_half_rounding_mode DataInitInfo::halfRoundingMode = CL_HALF_RTE;
-cl_half_rounding_mode ConversionsTest::defaultHalfRoundingMode = CL_HALF_RTE;
+struct QueueFinishGuard
+{
+    cl_command_queue queue;
+    ~QueueFinishGuard()
+    {
+        if (queue) clFinish(queue);
+    }
+};
+
+static test_status InitBuffers(cl_context context, int minVectorSize,
+                               int maxVectorSize, ConversionBuffers &buffers)
+{
+    // FIXME: use clProtectedArray for guarded allocations?
+    buffers.in.reset(malloc(BUFFER_SIZE + 2 * kPageSize));
+    buffers.allowZ.reset(malloc(BUFFER_SIZE + 2 * kPageSize));
+    buffers.ref.reset(malloc(BUFFER_SIZE + 2 * kPageSize));
+    if (!buffers.in || !buffers.allowZ || !buffers.ref)
+    {
+        vlog_error("ERROR: Failed to allocate host buffers.\n");
+        return TEST_FAIL;
+    }
+
+    cl_int error = CL_SUCCESS;
+    buffers.inBuffer =
+        clCreateBuffer(context, CL_MEM_READ_ONLY | CL_MEM_ALLOC_HOST_PTR,
+                       BUFFER_SIZE, NULL, &error);
+    if (buffers.inBuffer == NULL || error)
+    {
+        vlog_error("clCreateBuffer failed for input (%d)\n", error);
+        return TEST_FAIL;
+    }
+
+    for (int i = minVectorSize; i < maxVectorSize; i++)
+    {
+        buffers.out[i].reset(malloc(BUFFER_SIZE + 2 * kPageSize));
+        if (!buffers.out[i])
+        {
+            vlog_error("ERROR: Failed to allocate host output buffer.\n");
+            return TEST_FAIL;
+        }
+        buffers.outBuffers[i] =
+            clCreateBuffer(context, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR,
+                           BUFFER_SIZE, NULL, &error);
+        if (buffers.outBuffers[i] == NULL || error)
+        {
+            vlog_error("clCreateBuffer failed for output (%d)\n", error);
+            return TEST_FAIL;
+        }
+    }
+
+    return TEST_PASS;
+}
 
 // Windows (since long double got deprecated) sets the x87 to 53-bit precision
 // (that's x87 default state).  This causes problems with the tests that
@@ -129,17 +181,17 @@ int CalcRefValsPat<InType, OutType, InFP, OutFP>::check_result(void *test,
                                                                uint32_t count,
                                                                int vectorSize)
 {
-    const cl_uchar *a = (const cl_uchar *)gAllowZ;
+    const cl_uchar *a = (const cl_uchar *)buffers.allowZ.get();
 
     if constexpr (is_half<OutType, OutFP>())
     {
         const cl_half *t = (const cl_half *)test;
-        const cl_half *c = (const cl_half *)gRef;
+        const cl_half *c = (const cl_half *)buffers.ref.get();
 
         for (uint32_t i = 0; i < count; i++)
             if (t[i] != c[i] &&
                 // Allow nan's to be binary different
-                !((t[i] & 0x7fff) > 0x7C00 && (c[i] & 0x7fff) > 0x7C00)
+                !(isnan_fp<cl_half>(t[i]) && isnan_fp<cl_half>(c[i]))
                 && !(a[i] != (cl_uchar)0 && t[i] == (c[i] & 0x8000)))
             {
                 vlog(
@@ -149,10 +201,18 @@ int CalcRefValsPat<InType, OutType, InFP, OutFP>::check_result(void *test,
             }
     }
     else if constexpr (std::is_integral<OutType>::value)
-    { // char/uchar/short/ushort/half/int/uint/long/ulong
+    { // char/uchar/short/ushort/int/uint/long/ulong
         const OutType *t = (const OutType *)test;
-        const OutType *c = (const OutType *)gRef;
+        const OutType *c = (const OutType *)buffers.ref.get();
         for (uint32_t i = 0; i < count; i++)
+        {
+            if constexpr (InFP)
+                // Allow any integer result for NaN inputs (non-saturated
+                // FP-to-integer conversion of NaN is implementation-defined).
+                if (isnan_fp<InType>(
+                        static_cast<const InType *>(buffers.in.get())[i]))
+                    continue;
+
             if (t[i] != c[i] && !(a[i] != (cl_uchar)0 && t[i] == (OutType)0))
             {
                 size_t s = sizeof(OutType) * 2;
@@ -162,42 +222,45 @@ int CalcRefValsPat<InType, OutType, InFP, OutFP>::check_result(void *test,
                 vlog(sstr.str().c_str(), vectorSize, i, c[i], t[i]);
                 return i + 1;
             }
+        }
     }
     else if constexpr (std::is_same<OutType, cl_float>::value)
     {
         // cast to integral - from original test
         const cl_uint *t = (const cl_uint *)test;
-        const cl_uint *c = (const cl_uint *)gRef;
+        const cl_uint *c = (const cl_uint *)buffers.ref.get();
+        const cl_float *tf = (const cl_float *)test;
+        const cl_float *cf = (const cl_float *)buffers.ref.get();
 
         for (uint32_t i = 0; i < count; i++)
             if (t[i] != c[i] &&
                 // Allow nan's to be binary different
-                !((t[i] & 0x7fffffffU) > 0x7f800000U
-                  && (c[i] & 0x7fffffffU) > 0x7f800000U)
+                !(isnan_fp(tf[i]) && isnan_fp(cf[i]))
                 && !(a[i] != (cl_uchar)0 && t[i] == (c[i] & 0x80000000U)))
             {
                 vlog(
                     "\nError for vector size %d found at 0x%8.8x:  *%a vs %a\n",
-                    vectorSize, i, ((OutType *)gRef)[i], ((OutType *)test)[i]);
+                    vectorSize, i, cf[i], tf[i]);
                 return i + 1;
             }
     }
     else
     {
         const cl_ulong *t = (const cl_ulong *)test;
-        const cl_ulong *c = (const cl_ulong *)gRef;
+        const cl_ulong *c = (const cl_ulong *)buffers.ref.get();
+        const cl_double *td = (const cl_double *)test;
+        const cl_double *cd = (const cl_double *)buffers.ref.get();
 
         for (uint32_t i = 0; i < count; i++)
             if (t[i] != c[i] &&
                 // Allow nan's to be binary different
-                !((t[i] & 0x7fffffffffffffffULL) > 0x7ff0000000000000ULL
-                  && (c[i] & 0x7fffffffffffffffULL) > 0x7f80000000000000ULL)
+                !(isnan_fp(td[i]) && isnan_fp(cd[i]))
                 && !(a[i] != (cl_uchar)0
                      && t[i] == (c[i] & 0x8000000000000000ULL)))
             {
                 vlog(
                     "\nError for vector size %d found at 0x%8.8x:  *%a vs %a\n",
-                    vectorSize, i, ((OutType *)gRef)[i], ((OutType *)test)[i]);
+                    vectorSize, i, cd[i], td[i]);
                 return i + 1;
             }
     }
@@ -206,7 +269,7 @@ int CalcRefValsPat<InType, OutType, InFP, OutFP>::check_result(void *test,
 }
 
 
-cl_uint RoundUpToNextPowerOfTwo(cl_uint x)
+static cl_uint RoundUpToNextPowerOfTwo(cl_uint x)
 {
     if (0 == (x & (x - 1))) return x;
 
@@ -216,255 +279,148 @@ cl_uint RoundUpToNextPowerOfTwo(cl_uint x)
 }
 
 
-cl_int CustomConversionsTest::Run()
+template <typename T, bool IsFP> struct TypeTag
 {
-    int startMinVectorSize = gMinVectorSize;
-    Type inType, outType;
-    RoundingMode round;
-    SaturationMode sat;
+    using type = T;
+    static constexpr bool is_fp = IsFP;
+};
 
-    for (int i = 2; i < argList.size(); i++)
+template <typename F> test_status dispatch_type(Type t, F &&f)
+{
+    switch (t)
     {
-        if (conv_test::GetTestCase(argList[i], &outType, &inType, &sat, &round))
-        {
-            vlog_error("\n\t\t**** ERROR:  Unable to parse function name "
-                       "%s.  Skipping....  *****\n\n",
-                       argList[i]);
-            continue;
-        }
-
-        if (kSaturated == sat
-            && (outType == kfloat || outType == kdouble || outType == khalf))
-        {
-            vlog_error("\n\t\t**** ERROR:  Saturation may not be used for "
-                       "conversions to floating-point type: %s.  *****\n\n",
-                       argList[i]);
+        case kuchar: return f(TypeTag<cl_uchar, false>{});
+        case kchar: return f(TypeTag<cl_char, false>{});
+        case kushort: return f(TypeTag<cl_ushort, false>{});
+        case kshort: return f(TypeTag<cl_short, false>{});
+        case kuint: return f(TypeTag<cl_uint, false>{});
+        case kint: return f(TypeTag<cl_int, false>{});
+        case khalf: return f(TypeTag<cl_half, true>{});
+        case kfloat: return f(TypeTag<cl_float, true>{});
+        case kdouble: return f(TypeTag<cl_double, true>{});
+        case kulong: return f(TypeTag<cl_ulong, false>{});
+        case klong: return f(TypeTag<cl_long, false>{});
+        default:
+            vlog_error("Internal error: unexpected type %d\n", (int)t);
             return TEST_FAIL;
-        }
-
-        // skip double if we don't have it
-        if (!gTestDouble && (inType == kdouble || outType == kdouble))
-        {
-            if (gHasDouble)
-            {
-                vlog_error("\t *** convert_%sn%s%s( %sn ) FAILED ** \n",
-                           gTypeNames[outType], gSaturationNames[sat],
-                           gRoundingModeNames[round], gTypeNames[inType]);
-                vlog("\t\tcl_khr_fp64 enabled, but double testing turned "
-                     "off.\n");
-            }
-            continue;
-        }
-
-        // skip half if we don't have it
-        if (!gTestHalfs && (inType == khalf || outType == khalf))
-        {
-            if (gHasHalfs)
-            {
-                vlog_error("\t *** convert_%sn%s%s( %sn ) FAILED ** \n",
-                           gTypeNames[outType], gSaturationNames[sat],
-                           gRoundingModeNames[round], gTypeNames[inType]);
-                vlog("\t\tcl_khr_fp16 enabled, but half testing turned "
-                     "off.\n");
-            }
-            continue;
-        }
-
-        // skip longs on embedded
-        if (!gHasLong
-            && (inType == klong || outType == klong || inType == kulong
-                || outType == kulong))
-        {
-            continue;
-        }
-
-        // Skip the implicit converts if the rounding mode is not default or
-        // test is saturated
-        if (0 == startMinVectorSize)
-        {
-            if (sat || round != kDefaultRoundingMode)
-                gMinVectorSize = 1;
-            else
-                gMinVectorSize = 0;
-        }
-
-        IterOverSelectedTypes iter(typeIterator, *this, inType, outType, round,
-                                   sat);
-
-        iter.Run();
-
-        if (gFailCount)
-        {
-            vlog_error("\t *** convert_%sn%s%s( %sn ) FAILED ** \n",
-                       gTypeNames[outType], gSaturationNames[sat],
-                       gRoundingModeNames[round], gTypeNames[inType]);
-        }
     }
-
-    return gFailCount;
 }
 
-
-ConversionsTest::ConversionsTest(cl_device_id device, cl_context context,
-                                 cl_command_queue queue)
-    : context(context), device(device), queue(queue), num_elements(0),
-      typeIterator({ cl_uchar(0), cl_char(0), cl_ushort(0), cl_short(0),
-                     cl_uint(0), cl_int(0), cl_half(0), cl_float(0),
-                     cl_double(0), cl_ulong(0), cl_long(0) })
-{}
-
-
-cl_int ConversionsTest::Run()
+template <typename InTag> struct OutTypeDispatcher
 {
-    IterOverTypes iter(typeIterator, *this);
+    const ConversionsTest *test;
+    cl_context context;
+    cl_command_queue queue;
 
-    iter.Run();
-
-    return gFailCount;
-}
-
-
-cl_int ConversionsTest::SetUp(int elements)
-{
-    num_elements = elements;
-    if (is_extension_available(device, "cl_khr_fp16"))
+    template <typename OutTag> test_status operator()(OutTag) const
     {
-        const cl_device_fp_config fpConfigHalf =
-            get_default_rounding_mode(device, CL_DEVICE_HALF_FP_CONFIG);
-        if ((fpConfigHalf & CL_FP_ROUND_TO_NEAREST) != 0)
-        {
-            DataInitInfo::halfRoundingMode = CL_HALF_RTE;
-            ConversionsTest::defaultHalfRoundingMode = CL_HALF_RTE;
-        }
-        else if ((fpConfigHalf & CL_FP_ROUND_TO_ZERO) != 0)
-        {
-            DataInitInfo::halfRoundingMode = CL_HALF_RTZ;
-            ConversionsTest::defaultHalfRoundingMode = CL_HALF_RTZ;
-        }
-        else
-        {
-            log_error("Error while acquiring half rounding mode");
-            return TEST_FAIL;
-        }
+        return test->DoTest<typename InTag::type, typename OutTag::type,
+                            InTag::is_fp, OutTag::is_fp>(context, queue);
     }
+};
 
-    return CL_SUCCESS;
+struct InTypeDispatcher
+{
+    const ConversionsTest *test;
+    cl_context context;
+    cl_command_queue queue;
+
+    template <typename InTag> test_status operator()(InTag) const
+    {
+        return dispatch_type(test->outType,
+                             OutTypeDispatcher<InTag>{ test, context, queue });
+    }
+};
+
+int RunTest(cl_device_id device, cl_context context, cl_command_queue queue,
+            int num_elements, void *arg)
+{
+    const ConversionsTest *test = (const ConversionsTest *)arg;
+    return dispatch_type(test->inType,
+                         InTypeDispatcher{ test, context, queue });
 }
 
 template <typename InType, typename OutType, bool InFP, bool OutFP>
-void ConversionsTest::TestTypesConversion(const Type &inType,
-                                          const Type &outType, int &testNumber,
-                                          int startMinVectorSize)
-{
-    SaturationMode sat;
-    RoundingMode round;
-    int error;
-
-    // skip longs on embedded
-    if (!gHasLong
-        && (inType == klong || outType == klong || inType == kulong
-            || outType == kulong))
-    {
-        return;
-    }
-
-    for (sat = (SaturationMode)0; sat < kSaturationModeCount;
-         sat = (SaturationMode)(sat + 1))
-    {
-        // skip illegal saturated conversions to float type
-        if (kSaturated == sat
-            && (outType == kfloat || outType == kdouble || outType == khalf))
-        {
-            continue;
-        }
-
-        for (round = (RoundingMode)0; round < kRoundingModeCount;
-             round = (RoundingMode)(round + 1))
-        {
-            if (++testNumber < gStartTestNumber)
-            {
-                continue;
-            }
-            else
-            {
-                if (gEndTestNumber > 0 && testNumber >= gEndTestNumber) return;
-            }
-
-            vlog("%d) Testing convert_%sn%s%s( %sn ):\n", testNumber,
-                 gTypeNames[outType], gSaturationNames[sat],
-                 gRoundingModeNames[round], gTypeNames[inType]);
-
-            // skip double if we don't have it
-            if (!gTestDouble && (inType == kdouble || outType == kdouble))
-            {
-                if (gHasDouble)
-                {
-                    vlog_error("\t *** %d) convert_%sn%s%s( %sn ) "
-                               "FAILED ** \n",
-                               testNumber, gTypeNames[outType],
-                               gSaturationNames[sat], gRoundingModeNames[round],
-                               gTypeNames[inType]);
-                    vlog("\t\tcl_khr_fp64 enabled, but double "
-                         "testing turned off.\n");
-                }
-                continue;
-            }
-
-            // skip half if we don't have it
-            if (!gTestHalfs && (inType == khalf || outType == khalf))
-            {
-                if (gHasHalfs)
-                {
-                    vlog_error("\t *** convert_%sn%s%s( %sn ) FAILED ** \n",
-                               gTypeNames[outType], gSaturationNames[sat],
-                               gRoundingModeNames[round], gTypeNames[inType]);
-                    vlog("\t\tcl_khr_fp16 enabled, but half testing turned "
-                         "off.\n");
-                }
-                continue;
-            }
-
-            // Skip the implicit converts if the rounding mode is
-            // not default or test is saturated
-            if (0 == startMinVectorSize)
-            {
-                if (sat || round != kDefaultRoundingMode)
-                    gMinVectorSize = 1;
-                else
-                    gMinVectorSize = 0;
-            }
-
-            if ((error = DoTest<InType, OutType, InFP, OutFP>(outType, inType,
-                                                              sat, round)))
-            {
-                vlog_error("\t *** %d) convert_%sn%s%s( %sn ) "
-                           "FAILED ** \n",
-                           testNumber, gTypeNames[outType],
-                           gSaturationNames[sat], gRoundingModeNames[round],
-                           gTypeNames[inType]);
-            }
-        }
-    }
-}
-
-template <typename InType, typename OutType, bool InFP, bool OutFP>
-int ConversionsTest::DoTest(Type outType, Type inType, SaturationMode sat,
-                            RoundingMode round)
+test_status ConversionsTest::DoTest(cl_context context,
+                                    cl_command_queue queue) const
 {
 #ifdef __APPLE__
     cl_ulong wall_start = mach_absolute_time();
 #endif
+    if ((!gTestDouble && (outType == Type::kdouble || inType == Type::kdouble))
+        || (!gTestHalfs && (outType == Type::khalf || inType == Type::khalf))
+        || (!gHasLong
+            && (outType == Type::klong || outType == Type::kulong
+                || inType == Type::klong || inType == Type::kulong)))
+    {
+        return TEST_SKIPPED_ITSELF;
+    }
 
-    cl_uint threads = GetThreadCount();
+    // Skip implicit test (index 0) because implicit can't saturate/round
+    const int minVectorSize =
+        (gMinVectorSize == 0 && (sat || round != kDefaultRoundingMode))
+        ? 1
+        : gMinVectorSize;
 
-    DataInitInfo info = { 0, 0, outType, inType, sat, round, threads };
-    DataInfoSpec<InType, OutType, InFP, OutFP> init_info(info);
-    WriteInputBufferInfo writeInputBufferInfo;
+    ConversionBuffers buffers;
+    std::vector<std::unique_ptr<CalcRefValsBase>> calcInfo;
     int vectorSize;
     int error = 0;
     uint64_t i;
 
-    gTestCount++;
+    calcInfo.resize(gMaxVectorSize);
+    for (vectorSize = minVectorSize; vectorSize < gMaxVectorSize; vectorSize++)
+    {
+        calcInfo[vectorSize].reset(
+            new CalcRefValsPat<InType, OutType, InFP, OutFP>(buffers));
+        calcInfo[vectorSize]->program =
+            conv_test::MakeProgram(context, outType, inType, sat, round,
+                                   vectorSize, &calcInfo[vectorSize]->kernel);
+        if (NULL == calcInfo[vectorSize]->program)
+        {
+            return TEST_FAIL;
+        }
+        if (NULL == calcInfo[vectorSize]->kernel)
+        {
+            vlog_error("\t\tFAILED -- Failed to create kernel.\n");
+            return TEST_FAIL;
+        }
+    }
+
+    if (gSkipTesting) return TEST_PASS;
+
+    if (InitBuffers(context, minVectorSize, gMaxVectorSize, buffers)
+        != TEST_PASS)
+    {
+        return TEST_FAIL;
+    }
+
+    for (vectorSize = minVectorSize; vectorSize < gMaxVectorSize; vectorSize++)
+    {
+        cl_mem inBuf = buffers.inBuffer;
+        cl_mem outBuf = buffers.outBuffers[vectorSize];
+        error = clSetKernelArg(calcInfo[vectorSize]->kernel, 0, sizeof(inBuf),
+                               &inBuf);
+        error |= clSetKernelArg(calcInfo[vectorSize]->kernel, 1, sizeof(outBuf),
+                                &outBuf);
+        if (error)
+        {
+            vlog_error("FAILED -- could not set kernel args (%d)\n", error);
+            return TEST_FAIL;
+        }
+    }
+
+    // Drain any in-flight non-blocking queue operations before destroying
+    // host/device buffers on early error returns.
+    QueueFinishGuard finishGuard{ queue };
+
+    cl_uint threads = GetThreadCount();
+
+    DataInitInfo info = { 0,       0,       outType,
+                          inType,  sat,     round,
+                          threads, buffers, gDefaultHalfRoundingMode };
+    DataInfoSpec<InType, OutType, InFP, OutFP> init_info(info);
+
     size_t blockCount =
         BUFFER_SIZE / std::max(gTypeSizes[inType], gTypeSizes[outType]);
     size_t step = blockCount;
@@ -474,51 +430,67 @@ int ConversionsTest::DoTest(Type outType, Type inType, SaturationMode sat,
         init_info.mdv.emplace_back(MTdataHolder(gRandomSeed));
     }
 
-    writeInputBufferInfo.outType = outType;
-    writeInputBufferInfo.inType = inType;
-
-    writeInputBufferInfo.calcInfo.resize(gMaxVectorSize);
-    for (vectorSize = gMinVectorSize; vectorSize < gMaxVectorSize; vectorSize++)
-    {
-        writeInputBufferInfo.calcInfo[vectorSize].reset(
-            new CalcRefValsPat<InType, OutType, InFP, OutFP>());
-        writeInputBufferInfo.calcInfo[vectorSize]->program =
-            conv_test::MakeProgram(
-                outType, inType, sat, round, vectorSize,
-                &writeInputBufferInfo.calcInfo[vectorSize]->kernel);
-        if (NULL == writeInputBufferInfo.calcInfo[vectorSize]->program)
-        {
-            gFailCount++;
-            return -1;
-        }
-        if (NULL == writeInputBufferInfo.calcInfo[vectorSize]->kernel)
-        {
-            gFailCount++;
-            vlog_error("\t\tFAILED -- Failed to create kernel.\n");
-            return -2;
-        }
-
-        writeInputBufferInfo.calcInfo[vectorSize]->parent =
-            &writeInputBufferInfo;
-        writeInputBufferInfo.calcInfo[vectorSize]->vectorSize = vectorSize;
-        writeInputBufferInfo.calcInfo[vectorSize]->result = -1;
-    }
-
-    if (gSkipTesting) return error;
-
     // Patch up rounding mode if default is RTZ
     // We leave the part above in default rounding mode so that the right kernel
     // is compiled.
     if (std::is_same<OutType, cl_float>::value)
     {
         if (round == kDefaultRoundingMode && gIsRTZ)
-            init_info.round = round = kRoundTowardZero;
+            init_info.round = kRoundTowardZero;
     }
     else if (std::is_same<OutType, cl_half>::value && OutFP)
     {
         if (round == kDefaultRoundingMode && gIsHalfRTZ)
-            init_info.round = round = kRoundTowardZero;
+            init_info.round = kRoundTowardZero;
     }
+
+    if (outType == khalf)
+    {
+        switch (init_info.round)
+        {
+            default:
+            case kDefaultRoundingMode:
+                init_info.halfRoundingMode = gDefaultHalfRoundingMode;
+                break;
+            case kRoundToNearestEven:
+                init_info.halfRoundingMode = CL_HALF_RTE;
+                break;
+            case kRoundUp: init_info.halfRoundingMode = CL_HALF_RTP; break;
+            case kRoundDown: init_info.halfRoundingMode = CL_HALF_RTN; break;
+            case kRoundTowardZero:
+                init_info.halfRoundingMode = CL_HALF_RTZ;
+                break;
+        }
+    }
+
+#if (defined(__arm__) || defined(__aarch64__)) && defined(__GNUC__)
+    /* ARM VFP doesn't have hardware instruction for converting from 64-bit
+     * integer to float types, hence GCC ARM uses the floating-point
+     * emulation code despite which -mfloat-abi setting it is. But the
+     * emulation code in libgcc.a has only one rounding mode (round to
+     * nearest even in this case) and ignores the user rounding mode setting
+     * in hardware. As a result setting rounding modes in hardware won't
+     * give correct rounding results for type covert from 64-bit integer to
+     * float using GCC for ARM compiler so for testing different rounding
+     * modes, we need to use alternative reference function. ARM64 does have
+     * an instruction, however we cannot guarantee the compiler will use it.
+     * On all ARM architectures use emulation to calculate reference. */
+    switch (init_info.round)
+    {
+        /* conversions to floating-point type use the current rounding mode.
+         * The only default floating-point rounding mode supported is round
+         * to nearest even i.e the current rounding mode will be _rte for
+         * floating-point types. */
+        case kDefaultRoundingMode: init_info.qcom_rm = qcomRTE; break;
+        case kRoundToNearestEven: init_info.qcom_rm = qcomRTE; break;
+        case kRoundUp: init_info.qcom_rm = qcomRTP; break;
+        case kRoundDown: init_info.qcom_rm = qcomRTN; break;
+        case kRoundTowardZero: init_info.qcom_rm = qcomRTZ; break;
+        default:
+            vlog_error("ERROR: undefined rounding mode %d\n", init_info.round);
+            return TEST_FAIL;
+    }
+#endif
 
     uint64_t nbInputs = (1ULL << 25);
     if constexpr (sizeof(InType) <= 2)
@@ -558,54 +530,9 @@ int ConversionsTest::DoTest(Type outType, Type inType, SaturationMode sat,
             fflush(stdout);
         }
 
-        writeInputBufferInfo.count =
-            std::min((uint64_t)blockCount, nbInputs - i);
+        const cl_uint count = std::min((uint64_t)blockCount, nbInputs - i);
 
-        // Crate a user event to represent the status of the reference value
-        // computation completion
-        writeInputBufferInfo.calcReferenceValues =
-            clCreateUserEvent(gContext, &error);
-        if (error || NULL == writeInputBufferInfo.calcReferenceValues)
-        {
-            vlog_error("ERROR: Unable to create user event. (%d)\n", error);
-            gFailCount++;
-            return error;
-        }
-
-        // retain for consumption by MapOutputBufferComplete
-        for (vectorSize = gMinVectorSize; vectorSize < gMaxVectorSize;
-             vectorSize++)
-        {
-            if ((error =
-                     clRetainEvent(writeInputBufferInfo.calcReferenceValues)))
-            {
-                vlog_error("ERROR: Unable to retain user event. (%d)\n", error);
-                gFailCount++;
-                return error;
-            }
-        }
-
-        // Crate a user event to represent when the callbacks are done verifying
-        // correctness
-        writeInputBufferInfo.doneBarrier = clCreateUserEvent(gContext, &error);
-        if (error || NULL == writeInputBufferInfo.doneBarrier)
-        {
-            vlog_error("ERROR: Unable to create user event for barrier. (%d)\n",
-                       error);
-            gFailCount++;
-            return error;
-        }
-
-        // retain for use by the callback that calls this
-        if ((error = clRetainEvent(writeInputBufferInfo.doneBarrier)))
-        {
-            vlog_error("ERROR: Unable to retain user event doneBarrier. (%d)\n",
-                       error);
-            gFailCount++;
-            return error;
-        }
-
-        //      Call this in a multithreaded manner
+        // Call this in a multithreaded manner
         cl_uint chunks = RoundUpToNextPowerOfTwo(threads) * 2;
         init_info.start = i;
         init_info.size = blockCount / chunks;
@@ -622,101 +549,114 @@ int ConversionsTest::DoTest(Type outType, Type inType, SaturationMode sat,
 
         ThreadPool_Do(conv_test::InitData, chunks, &init_info);
 
-        // Copy the results to the device
-        if ((error = clEnqueueWriteBuffer(gQueue, gInBuffer, CL_TRUE, 0,
-                                          blockCount * gTypeSizes[inType], gIn,
-                                          0, NULL, NULL)))
+        // Copy the inputs to the device
+        if ((error = clEnqueueWriteBuffer(queue, buffers.inBuffer, CL_FALSE, 0,
+                                          blockCount * gTypeSizes[inType],
+                                          buffers.in.get(), 0, NULL, NULL)))
         {
             vlog_error("ERROR: clEnqueueWriteBuffer failed. (%d)\n", error);
-            gFailCount++;
-            return error;
+            return TEST_FAIL;
         }
 
-        // Call completion callback for the write, which will enqueue the rest
-        // of the work.
-        conv_test::WriteInputBufferComplete((void *)&writeInputBufferInfo);
+        for (vectorSize = minVectorSize; vectorSize < gMaxVectorSize;
+             vectorSize++)
+        {
+            const cl_uint pattern = 0xffffdead;
+            if ((error = clEnqueueFillBuffer(
+                     queue, buffers.outBuffers[vectorSize], &pattern,
+                     sizeof(pattern), 0, blockCount * gTypeSizes[outType], 0,
+                     NULL, NULL)))
+            {
+                vlog_error("ERROR: clEnqueueFillBuffer failed. (%d)\n", error);
+                return TEST_FAIL;
+            }
 
-        // Make sure the work is actually running, so we don't deadlock
-        if ((error = clFlush(gQueue)))
+            size_t workItemCount = div_round_up(count, vectorSizes[vectorSize]);
+            if ((error = clEnqueueNDRangeKernel(
+                     queue, calcInfo[vectorSize]->kernel, 1, NULL,
+                     &workItemCount, NULL, 0, NULL, NULL)))
+            {
+                vlog_error("FAILED -- could not execute kernel (%d)\n", error);
+                return TEST_FAIL;
+            }
+
+            cl_event readEvent = NULL;
+            if ((error = clEnqueueReadBuffer(
+                     queue, buffers.outBuffers[vectorSize], CL_FALSE, 0,
+                     count * gTypeSizes[outType], buffers.out[vectorSize].get(),
+                     0, NULL, &readEvent)))
+            {
+                vlog_error("ERROR: clEnqueueReadBuffer failed. (%d)\n", error);
+                return TEST_FAIL;
+            }
+            calcInfo[vectorSize]->event = readEvent;
+        }
+
+        // Make sure the work is actually running while reference values are
+        // computed on the host.
+        if ((error = clFlush(queue)))
         {
             vlog_error("clFlush failed with error %d\n", error);
-            gFailCount++;
-            return error;
+            return TEST_FAIL;
         }
 
         ThreadPool_Do(conv_test::PrepareReference, chunks, &init_info);
 
-        // signal we are done calculating the reference results
-        if ((error = clSetUserEventStatus(
-                 writeInputBufferInfo.calcReferenceValues, CL_COMPLETE)))
-        {
-            vlog_error(
-                "Error:  Failed to set user event status to CL_COMPLETE:  %d\n",
-                error);
-            gFailCount++;
-            return error;
-        }
-
-        // Wait for the event callbacks to finish verifying correctness.
-        if ((error = clWaitForEvents(
-                 1, (cl_event *)&writeInputBufferInfo.doneBarrier)))
-        {
-            vlog_error("Error:  Failed to wait for barrier:  %d\n", error);
-            gFailCount++;
-            return error;
-        }
-
-        if ((error = clReleaseEvent(writeInputBufferInfo.calcReferenceValues)))
-        {
-            vlog_error("Error:  Failed to release calcReferenceValues:  %d\n",
-                       error);
-            gFailCount++;
-            return error;
-        }
-
-        if ((error = clReleaseEvent(writeInputBufferInfo.doneBarrier)))
-        {
-            vlog_error("Error:  Failed to release done barrier:  %d\n", error);
-            gFailCount++;
-            return error;
-        }
-
-        for (vectorSize = gMinVectorSize; vectorSize < gMaxVectorSize;
+        for (vectorSize = minVectorSize; vectorSize < gMaxVectorSize;
              vectorSize++)
         {
-            if ((error = writeInputBufferInfo.calcInfo[vectorSize]->result))
+            auto &calc = calcInfo[vectorSize];
+            cl_event readEvent = calc->event;
+            if ((error = clWaitForEvents(1, &readEvent)))
+            {
+                vlog_error("ERROR: clWaitForEvents failed. (%d)\n", error);
+                return TEST_FAIL;
+            }
+            calc->event.reset();
+
+            // verify results
+            error = 0;
+            if (memcmp(buffers.out[vectorSize].get(), buffers.ref.get(),
+                       count * gTypeSizes[outType]))
+                error = calc->check_result(buffers.out[vectorSize].get(), count,
+                                           vectorSizes[vectorSize]);
+
+            if (error)
             {
                 switch (inType)
                 {
                     case kuchar:
                     case kchar:
                         vlog("Input value: 0x%2.2x ",
-                             ((unsigned char *)gIn)[error - 1]);
+                             ((unsigned char *)buffers.in.get())[error - 1]);
                         break;
                     case kushort:
                     case kshort:
                         vlog("Input value: 0x%4.4x ",
-                             ((unsigned short *)gIn)[error - 1]);
+                             ((unsigned short *)buffers.in.get())[error - 1]);
                         break;
                     case kuint:
                     case kint:
                         vlog("Input value: 0x%8.8x ",
-                             ((unsigned int *)gIn)[error - 1]);
+                             ((unsigned int *)buffers.in.get())[error - 1]);
                         break;
                     case khalf:
                         vlog("Input value: %a ",
-                             HTF(((cl_half *)gIn)[error - 1]));
+                             HTF(((cl_half *)buffers.in.get())[error - 1]));
                         break;
                     case kfloat:
-                        vlog("Input value: %a ", ((float *)gIn)[error - 1]);
+                        vlog("Input value: %a ",
+                             ((float *)buffers.in.get())[error - 1]);
                         break;
                     case kulong:
                     case klong:
                         vlog("Input value: 0x%16.16llx ",
-                             ((unsigned long long *)gIn)[error - 1]);
+                             ((unsigned long long *)
+                                  buffers.in.get())[error - 1]);
                         break;
                     case kdouble:
-                        vlog("Input value: %a ", ((double *)gIn)[error - 1]);
+                        vlog("Input value: %a ",
+                             ((double *)buffers.in.get())[error - 1]);
                         break;
                     default:
                         vlog_error("Internal error at %s: %d\n", __FILE__,
@@ -735,10 +675,16 @@ int ConversionsTest::DoTest(Type outType, Type inType, SaturationMode sat,
                          gRoundingModeNames[round], gTypeNames[inType],
                          sizeNames[vectorSize]);
 
-                gFailCount++;
-                return error;
+                return TEST_FAIL;
             }
         }
+    }
+
+    finishGuard.queue = NULL;
+    if ((error = clFinish(queue)))
+    {
+        vlog_error("clFinish failed with error %d\n", error);
+        return TEST_FAIL;
     }
 
     log_info("done.\n");
@@ -755,221 +701,7 @@ int ConversionsTest::DoTest(Type outType, Type inType, SaturationMode sat,
     vlog("\n\n");
     fflush(stdout);
 
-    return error;
-}
-
-#if !defined(__APPLE__)
-void memset_pattern4(void *dest, const void *src_pattern, size_t bytes);
-#endif
-
-void MapResultValuesComplete(const std::unique_ptr<CalcRefValsBase> &ptr);
-
-void CL_CALLBACK CalcReferenceValuesComplete(cl_event e, cl_int status,
-                                             void *data);
-
-// Note: May be called reentrantly
-void MapResultValuesComplete(const std::unique_ptr<CalcRefValsBase> &info)
-{
-    cl_int status;
-    // CalcRefValsBase *info = (CalcRefValsBase *)data;
-    cl_event calcReferenceValues = info->parent->calcReferenceValues;
-
-    // we know that the map is done, wait for the main thread to finish
-    // calculating the reference values
-    if ((status =
-             clSetEventCallback(calcReferenceValues, CL_COMPLETE,
-                                CalcReferenceValuesComplete, (void *)&info)))
-    {
-        vlog_error("ERROR: clSetEventCallback failed in "
-                   "MapResultValuesComplete with status: %d\n",
-                   status);
-        gFailCount++; // not thread safe -- being lazy here
-    }
-
-    // this thread no longer needs its reference to info->calcReferenceValues,
-    // so release it
-    if ((status = clReleaseEvent(calcReferenceValues)))
-    {
-        vlog_error("ERROR: clReleaseEvent(info->calcReferenceValues) failed "
-                   "with status: %d\n",
-                   status);
-        gFailCount++; // not thread safe -- being lazy here
-    }
-
-    // no need to flush since we didn't enqueue anything
-
-    // e was already released by WriteInputBufferComplete. It should be
-    // destroyed automatically soon after we exit.
-}
-
-template <typename InType>
-void ZeroNanToIntCases(cl_uint count, void *mapped, Type outType, void *input)
-{
-    InType *inp = (InType *)input;
-    for (auto j = 0; j < count; j++)
-    {
-        if (isnan_fp<InType>(inp[j]))
-            memset((char *)mapped + j * gTypeSizes[outType], 0,
-                   gTypeSizes[outType]);
-    }
-}
-
-template <typename InType, typename OutType>
-void FixNanToFltConversions(InType *inp, OutType *outp, cl_uint count)
-{
-    if (std::is_same<OutType, cl_half>::value)
-    {
-        for (auto j = 0; j < count; j++)
-            if (isnan_fp(inp[j]) && isnan_fp(outp[j]))
-                outp[j] = 0x7e00; // HALF_NAN
-    }
-    else
-    {
-        for (auto j = 0; j < count; j++)
-            if (isnan_fp(inp[j]) && isnan_fp(outp[j])) outp[j] = NAN;
-    }
-}
-
-void FixNanConversions(Type outType, Type inType, void *d, cl_uint count,
-                       void *inp)
-{
-    if (outType != kfloat && outType != kdouble && outType != khalf)
-    {
-        if (inType == kfloat)
-            ZeroNanToIntCases<float>(count, d, outType, inp);
-        else if (inType == kdouble)
-            ZeroNanToIntCases<double>(count, d, outType, inp);
-        else if (inType == khalf)
-            ZeroNanToIntCases<cl_half>(count, d, outType, inp);
-    }
-    else if (inType == kfloat || inType == kdouble || inType == khalf)
-    {
-        // outtype and intype is float or double or half.  NaN conversions for
-        // float/double/half could be any NaN
-        if (inType == kfloat)
-        {
-            float *inp = (float *)gIn;
-            if (outType == kdouble)
-            {
-                double *outp = (double *)d;
-                FixNanToFltConversions(inp, outp, count);
-            }
-            else if (outType == khalf)
-            {
-                cl_half *outp = (cl_half *)d;
-                FixNanToFltConversions(inp, outp, count);
-            }
-        }
-        else if (inType == kdouble)
-        {
-            double *inp = (double *)gIn;
-            if (outType == kfloat)
-            {
-                float *outp = (float *)d;
-                FixNanToFltConversions(inp, outp, count);
-            }
-            else if (outType == khalf)
-            {
-                cl_half *outp = (cl_half *)d;
-                FixNanToFltConversions(inp, outp, count);
-            }
-        }
-        else if (inType == khalf)
-        {
-            cl_half *inp = (cl_half *)gIn;
-            if (outType == kfloat)
-            {
-                float *outp = (float *)d;
-                FixNanToFltConversions(inp, outp, count);
-            }
-            else if (outType == kdouble)
-            {
-                double *outp = (double *)d;
-                FixNanToFltConversions(inp, outp, count);
-            }
-        }
-    }
-}
-
-
-void CL_CALLBACK CalcReferenceValuesComplete(cl_event e, cl_int status,
-                                             void *data)
-{
-    std::unique_ptr<CalcRefValsBase> &info =
-        *(std::unique_ptr<CalcRefValsBase> *)data;
-
-    cl_uint vectorSize = info->vectorSize;
-    cl_uint count = info->parent->count;
-    Type outType =
-        info->parent->outType; // the data type of the conversion result
-    Type inType = info->parent->inType; // the data type of the conversion input
-    cl_int error;
-    cl_event doneBarrier = info->parent->doneBarrier;
-
-    // report spurious error condition
-    if (CL_SUCCESS != status)
-    {
-        vlog_error("ERROR: CalcReferenceValuesComplete did not succeed! (%d)\n",
-                   status);
-        gFailCount++; // lazy about thread safety here
-        return;
-    }
-
-    // Now we know that both results have been mapped back from the device, and
-    // the main thread is done calculating the reference results. It is now time
-    // to check the results.
-
-    // verify results
-    void *mapped = info->p;
-
-    // Patch up NaNs conversions to integer to zero -- these can be converted to
-    // any integer
-    FixNanConversions(outType, inType, mapped, count, gIn);
-
-    if (memcmp(mapped, gRef, count * gTypeSizes[outType]))
-        info->result =
-            info->check_result(mapped, count, vectorSizes[vectorSize]);
-    else
-        info->result = 0;
-
-    // Fill the output buffer with junk and release it
-    {
-        cl_uint pattern = 0xffffdead;
-        memset_pattern4(mapped, &pattern, count * gTypeSizes[outType]);
-        if ((error = clEnqueueUnmapMemObject(gQueue, gOutBuffers[vectorSize],
-                                             mapped, 0, NULL, NULL)))
-        {
-            vlog_error("ERROR: clEnqueueUnmapMemObject failed in "
-                       "CalcReferenceValuesComplete  (%d)\n",
-                       error);
-            gFailCount++;
-        }
-    }
-
-    if (1 == ThreadPool_AtomicAdd(&info->parent->barrierCount, -1))
-    {
-        if ((status = clSetUserEventStatus(doneBarrier, CL_COMPLETE)))
-        {
-            vlog_error("ERROR: clSetUserEventStatus failed in "
-                       "CalcReferenceValuesComplete (err: %d). We're probably "
-                       "going to deadlock.\n",
-                       status);
-            gFailCount++;
-            return;
-        }
-
-        if ((status = clReleaseEvent(doneBarrier)))
-        {
-            vlog_error("ERROR: clReleaseEvent failed in "
-                       "CalcReferenceValuesComplete (err: %d).\n",
-                       status);
-            gFailCount++;
-            return;
-        }
-    }
-    // e was already released by WriteInputBufferComplete. It should be
-    // destroyed automatically soon after all the calls to
-    // CalcReferenceValuesComplete exit.
+    return TEST_PASS;
 }
 
 namespace conv_test {
@@ -994,67 +726,22 @@ cl_int PrepareReference(cl_uint job_id, cl_uint thread_id, void *p)
 
     Force64BitFPUPrecision();
 
-    void *s = (cl_uchar *)gIn + job_id * count * gTypeSizes[info->inType];
-    void *a = (cl_uchar *)gAllowZ + job_id * count;
-    void *d = (cl_uchar *)gRef + job_id * count * gTypeSizes[info->outType];
+    void *s = (cl_uchar *)info->buffers.in.get()
+        + job_id * count * gTypeSizes[info->inType];
+    void *a = (cl_uchar *)info->buffers.allowZ.get() + job_id * count;
+    void *d = (cl_uchar *)info->buffers.ref.get()
+        + job_id * count * gTypeSizes[info->outType];
+
+    // Default to disallowing zero results unless explicitly permitted below
+    memset(a, 0, count);
 
     if (outType != inType)
     {
         // create the reference while we wait
-#if (defined(__arm__) || defined(__aarch64__)) && defined(__GNUC__)
-        /* ARM VFP doesn't have hardware instruction for converting from 64-bit
-         * integer to float types, hence GCC ARM uses the floating-point
-         * emulation code despite which -mfloat-abi setting it is. But the
-         * emulation code in libgcc.a has only one rounding mode (round to
-         * nearest even in this case) and ignores the user rounding mode setting
-         * in hardware. As a result setting rounding modes in hardware won't
-         * give correct rounding results for type covert from 64-bit integer to
-         * float using GCC for ARM compiler so for testing different rounding
-         * modes, we need to use alternative reference function. ARM64 does have
-         * an instruction, however we cannot guarantee the compiler will use it.
-         * On all ARM architechures use emulation to calculate reference.*/
-        switch (round)
-        {
-            /* conversions to floating-point type use the current rounding mode.
-             * The only default floating-point rounding mode supported is round
-             * to nearest even i.e the current rounding mode will be _rte for
-             * floating-point types. */
-            case kDefaultRoundingMode: qcom_rm = qcomRTE; break;
-            case kRoundToNearestEven: qcom_rm = qcomRTE; break;
-            case kRoundUp: qcom_rm = qcomRTP; break;
-            case kRoundDown: qcom_rm = qcomRTN; break;
-            case kRoundTowardZero: qcom_rm = qcomRTZ; break;
-            default:
-                vlog_error("ERROR: undefined rounding mode %d\n", round);
-                break;
-        }
-        qcom_sat = info->sat;
-#endif
-
         RoundingMode oldRound;
         if (outType == khalf)
         {
             oldRound = set_round(kRoundToNearestEven, kfloat);
-            switch (round)
-            {
-                default:
-                case kDefaultRoundingMode:
-                    DataInitInfo::halfRoundingMode =
-                        ConversionsTest::defaultHalfRoundingMode;
-                    break;
-                case kRoundToNearestEven:
-                    DataInitInfo::halfRoundingMode = CL_HALF_RTE;
-                    break;
-                case kRoundUp:
-                    DataInitInfo::halfRoundingMode = CL_HALF_RTP;
-                    break;
-                case kRoundDown:
-                    DataInitInfo::halfRoundingMode = CL_HALF_RTN;
-                    break;
-                case kRoundTowardZero:
-                    DataInitInfo::halfRoundingMode = CL_HALF_RTZ;
-                    break;
-            }
         }
         else
             oldRound = set_round(round, outType);
@@ -1068,7 +755,6 @@ cl_int PrepareReference(cl_uint job_id, cl_uint thread_id, void *p)
 
         // Decide if we allow a zero result in addition to the correctly rounded
         // one
-        memset(a, 0, count);
         if (gForceFTZ && (inType == kfloat || outType == kfloat))
         {
             info->set_allow_zero_array((uint8_t *)a, d, s, count);
@@ -1084,74 +770,12 @@ cl_int PrepareReference(cl_uint job_id, cl_uint thread_id, void *p)
         memcpy(d, s, info->size * gTypeSizes[inType]);
     }
 
-    // Patch up NaNs conversions to integer to zero -- these can be converted to
-    // any integer
-    FixNanConversions(outType, inType, d, count, s);
-
     return CL_SUCCESS;
 }
 
-// Note: not called reentrantly
-void WriteInputBufferComplete(void *data)
-{
-    cl_int status;
-    WriteInputBufferInfo *info = (WriteInputBufferInfo *)data;
-    cl_uint count = info->count;
-    int vectorSize;
-
-    info->barrierCount = gMaxVectorSize - gMinVectorSize;
-
-    // now that we know that the write buffer is complete, enqueue callbacks to
-    // wait for the main thread to finish calculating the reference results.
-    for (vectorSize = gMinVectorSize; vectorSize < gMaxVectorSize; vectorSize++)
-    {
-        size_t workItemCount = div_round_up(count, vectorSizes[vectorSize]);
-
-        if ((status = conv_test::RunKernel(info->calcInfo[vectorSize]->kernel,
-                                           gInBuffer, gOutBuffers[vectorSize],
-                                           workItemCount)))
-        {
-            gFailCount++;
-            return;
-        }
-
-        info->calcInfo[vectorSize]->p = clEnqueueMapBuffer(
-            gQueue, gOutBuffers[vectorSize], CL_TRUE,
-            CL_MAP_READ | CL_MAP_WRITE, 0, count * gTypeSizes[info->outType], 0,
-            NULL, NULL, &status);
-        {
-            if (status)
-            {
-                vlog_error("ERROR: WriteInputBufferComplete calback failed "
-                           "with status: %d\n",
-                           status);
-                gFailCount++;
-                return;
-            }
-        }
-    }
-
-    for (vectorSize = gMinVectorSize; vectorSize < gMaxVectorSize; vectorSize++)
-    {
-        MapResultValuesComplete(info->calcInfo[vectorSize]);
-    }
-
-    // Make sure the work starts moving -- otherwise we may deadlock
-    if ((status = clFlush(gQueue)))
-    {
-        vlog_error(
-            "ERROR: WriteInputBufferComplete calback failed with status: %d\n",
-            status);
-        gFailCount++;
-        return;
-    }
-
-    // e was already released by the main thread. It should be destroyed
-    // automatically soon after we exit.
-}
-
-cl_program MakeProgram(Type outType, Type inType, SaturationMode sat,
-                       RoundingMode round, int vectorSize, cl_kernel *outKernel)
+cl_program MakeProgram(cl_context context, Type outType, Type inType,
+                       SaturationMode sat, RoundingMode round, int vectorSize,
+                       cl_kernel *outKernel)
 {
     cl_program program;
     char testName[256];
@@ -1279,7 +903,7 @@ cl_program MakeProgram(Type outType, Type inType, SaturationMode sat,
     // build it
     std::string sourceString = source.str();
     const char *programSource = sourceString.c_str();
-    error = create_single_kernel_helper(gContext, &program, outKernel, 1,
+    error = create_single_kernel_helper(context, &program, outKernel, 1,
                                         &programSource, testName, flags);
     if (error)
     {
@@ -1288,89 +912,6 @@ cl_program MakeProgram(Type outType, Type inType, SaturationMode sat,
     }
 
     return program;
-}
-
-//
-
-int RunKernel(cl_kernel kernel, void *inBuf, void *outBuf, size_t blockCount)
-{
-    // The global dimensions are just the blockCount to execute since we haven't
-    // set up multiple queues for multiple devices.
-    int error;
-
-    error = clSetKernelArg(kernel, 0, sizeof(inBuf), &inBuf);
-    error |= clSetKernelArg(kernel, 1, sizeof(outBuf), &outBuf);
-
-    if (error)
-    {
-        vlog_error("FAILED -- could not set kernel args (%d)\n", error);
-        return error;
-    }
-
-    if ((error = clEnqueueNDRangeKernel(gQueue, kernel, 1, NULL, &blockCount,
-                                        NULL, 0, NULL, NULL)))
-    {
-        vlog_error("FAILED -- could not execute kernel (%d)\n", error);
-        return error;
-    }
-
-    return 0;
-}
-
-
-int GetTestCase(const char *name, Type *outType, Type *inType,
-                SaturationMode *sat, RoundingMode *round)
-{
-    int i;
-
-    // Find the return type
-    for (i = 0; i < kTypeCount; i++)
-        if (name == strstr(name, gTypeNames[i]))
-        {
-            *outType = (Type)i;
-            name += strlen(gTypeNames[i]);
-
-            break;
-        }
-
-    if (i == kTypeCount) return -1;
-
-    // Check to see if _sat appears next
-    *sat = (SaturationMode)0;
-    for (i = 1; i < kSaturationModeCount; i++)
-        if (name == strstr(name, gSaturationNames[i]))
-        {
-            *sat = (SaturationMode)i;
-            name += strlen(gSaturationNames[i]);
-            break;
-        }
-
-    *round = (RoundingMode)0;
-    for (i = 1; i < kRoundingModeCount; i++)
-        if (name == strstr(name, gRoundingModeNames[i]))
-        {
-            *round = (RoundingMode)i;
-            name += strlen(gRoundingModeNames[i]);
-            break;
-        }
-
-    if (*name != '_') return -2;
-    name++;
-
-    for (i = 0; i < kTypeCount; i++)
-        if (name == strstr(name, gTypeNames[i]))
-        {
-            *inType = (Type)i;
-            name += strlen(gTypeNames[i]);
-
-            break;
-        }
-
-    if (i == kTypeCount) return -3;
-
-    if (*name != '\0') return -4;
-
-    return 0;
 }
 
 } // namespace conv_test
