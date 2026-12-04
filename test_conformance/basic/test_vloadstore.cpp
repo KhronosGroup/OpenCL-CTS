@@ -311,7 +311,7 @@ static int test_vset(cl_device_id device, cl_context context,
                 test_func_ptr(device, context, queue, vecType[typeIdx],
                               vecSizes[sizeIdx], createFn, bufferSize);
             if (error_this_type) {
-                error |= (error_this_type != 0);
+                error = TEST_FAIL;
                 log_error("Failure; skipping further sizes for this type.");
                 break;
             }
