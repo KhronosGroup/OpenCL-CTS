@@ -234,21 +234,24 @@ REGISTER_TEST(astype)
                     {
                         continue;
                     }
-                    error += test_astype_set(
-                        device, context, queue, vecTypes[inTypeIdx],
-                        vecTypes[outTypeIdx], vecSizes[sizeIdx],
-                        vecSizes[outSizeIdx], num_elements);
+                    error |= (test_astype_set(
+                                  device, context, queue, vecTypes[inTypeIdx],
+                                  vecTypes[outTypeIdx], vecSizes[sizeIdx],
+                                  vecSizes[outSizeIdx], num_elements)
+                              != 0);
                 }
             }
             if(get_explicit_type_size(vecTypes[inTypeIdx]) ==
                get_explicit_type_size(vecTypes[outTypeIdx])) {
                 // as_type3(vec4) allowed, as_type4(vec3) not allowed
-                error +=
-                    test_astype_set(device, context, queue, vecTypes[inTypeIdx],
-                                    vecTypes[outTypeIdx], 3, 4, num_elements);
-                error +=
-                    test_astype_set(device, context, queue, vecTypes[inTypeIdx],
-                                    vecTypes[outTypeIdx], 4, 3, num_elements);
+                error |= (test_astype_set(
+                              device, context, queue, vecTypes[inTypeIdx],
+                              vecTypes[outTypeIdx], 3, 4, num_elements)
+                          != 0);
+                error |= (test_astype_set(
+                              device, context, queue, vecTypes[inTypeIdx],
+                              vecTypes[outTypeIdx], 4, 3, num_elements)
+                          != 0);
             }
 
         }
