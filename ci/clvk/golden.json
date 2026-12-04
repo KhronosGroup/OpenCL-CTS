@@ -517,10 +517,10 @@
     },
     "test_commonfns": {
         "": {
-            "smoothstep": "pass",
-            "smoothstepf": "pass",
             "mix": "pass",
-            "mixf": "pass"
+            "mixf": "pass",
+            "smoothstep": "pass",
+            "smoothstepf": "pass"
         }
     },
     "test_computeinfo": {

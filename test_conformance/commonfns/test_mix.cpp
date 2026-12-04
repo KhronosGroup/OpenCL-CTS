@@ -252,16 +252,20 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
 
     int num_elements = n_elems * (1 << (kTotalVecCount - 1));
 
-    const cl_device_fp_config fpConfig = get_default_rounding_mode(device);
-    if (fpConfig == 0)
+    [[maybe_unused]] RoundingMode hostRound;
+    [[maybe_unused]] RoundingMode deviceRound;
+    if constexpr (std::is_same<T, float>::value)
     {
-        test_error(-1, "failed to query device rounding mode");
-    }
+        const cl_device_fp_config fpConfig = get_default_rounding_mode(device);
+        if (fpConfig == 0)
+        {
+            test_error(-1, "failed to query device rounding mode");
+        }
 
-    const RoundingMode hostRound = get_round();
-    const RoundingMode deviceRound = (fpConfig == CL_FP_ROUND_TO_ZERO)
-        ? kRoundTowardZero
-        : kRoundToNearestEven;
+        hostRound = get_round();
+        deviceRound = (fpConfig == CL_FP_ROUND_TO_ZERO) ? kRoundTowardZero
+                                                        : kRoundToNearestEven;
+    }
 
     for (i = 0; i < 3; i++) input_ptr[i].resize(num_elements);
     output_ptr.resize(num_elements);
