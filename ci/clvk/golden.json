@@ -518,7 +518,9 @@
     "test_commonfns": {
         "": {
             "smoothstep": "pass",
-            "smoothstepf": "pass"
+            "smoothstepf": "pass",
+            "mix": "pass",
+            "mixf": "pass"
         }
     },
     "test_computeinfo": {
