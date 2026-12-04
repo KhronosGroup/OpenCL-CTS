@@ -42,6 +42,7 @@
     "test_basic": {
         "": {
             "arraycopy": "pass",
+            "astype": "pass",
             "bufferreadwriterect": "fail",
             "constant": "pass",
             "enqueue_map_image": "pass",
