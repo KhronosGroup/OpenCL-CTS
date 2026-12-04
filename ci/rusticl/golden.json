@@ -413,6 +413,8 @@
     },
     "test_commonfns": {
         "": {
+            "mix": "pass",
+            "mixf": "pass",
             "smoothstep": "pass",
             "smoothstepf": "pass"
         }

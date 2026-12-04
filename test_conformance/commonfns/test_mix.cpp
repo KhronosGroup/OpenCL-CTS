@@ -23,6 +23,7 @@
 
 #include "harness/mathHelpers.h"
 #include "harness/stringHelpers.h"
+#include "harness/rounding_mode.h"
 
 #include "test_base.h"
 
@@ -251,6 +252,20 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
 
     int num_elements = n_elems * (1 << (kTotalVecCount - 1));
 
+    [[maybe_unused]] RoundingMode hostRound;
+    [[maybe_unused]] RoundingMode deviceRound;
+    if constexpr (std::is_same<T, float>::value)
+    {
+        const cl_device_fp_config fpConfig = get_default_rounding_mode(device);
+        if (fpConfig == 0)
+        {
+            test_fail("Failed to query device rounding mode\n");
+        }
+
+        hostRound = get_round();
+        deviceRound = (fpConfig == CL_FP_ROUND_TO_ZERO) ? kRoundTowardZero
+                                                        : kRoundToNearestEven;
+    }
 
     for (i = 0; i < 3; i++) input_ptr[i].resize(num_elements);
     output_ptr.resize(num_elements);
@@ -369,6 +384,12 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                                   NULL, NULL);
         test_error(err, "Unable to read results");
 
+        if constexpr (std::is_same<T, float>::value)
+        {
+            // Set CPU rounding mode to match that of the device
+            set_round(deviceRound, kfloat);
+        }
+
         if (verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
                        &input_ptr[2].front(), &output_ptr.front(), n_elems,
                        g_arrVecSizes[i], vecParam))
@@ -384,6 +405,12 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                      ((g_arrVecSizes[i])),
                      vecParam ? "" : std::string(", " + tname).c_str());
             err = 0;
+        }
+
+        if constexpr (std::is_same<T, float>::value)
+        {
+            // Restore the original CPU rounding mode
+            set_round(hostRound, kfloat);
         }
 
         if (err) break;
