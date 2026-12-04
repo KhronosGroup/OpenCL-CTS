@@ -254,7 +254,7 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
 
     // Map device rounding to CTS rounding type
     // get_default_rounding_mode supports RNE and RTZ
-    auto get_rounding = [](const cl_device_fp_config& fpConfig) {
+    auto get_rounding = [](const cl_device_fp_config &fpConfig) {
         if (fpConfig == CL_FP_ROUND_TO_NEAREST)
         {
             return kRoundToNearestEven;
