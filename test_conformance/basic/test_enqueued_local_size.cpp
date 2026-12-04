@@ -1,5 +1,5 @@
 //
-// Copyright (c) 2017 The Khronos Group Inc.
+// Copyright (c) 2026 The Khronos Group Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,160 +13,334 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-#include "harness/compat.h"
-#include "harness/rounding_mode.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/types.h>
-#include <sys/stat.h>
+#include "harness/mathHelpers.h"
 
 #include <algorithm>
+#include <string>
+#include <vector>
 
 #include "testBase.h"
 
-static const char *enqueued_local_size_2d_code = R"(
-__kernel void test_enqueued_local_size_2d(global int *dst)
+namespace {
+
+const char *enqueued_local_size_code = R"(
+__kernel void test_enqueued_local_size(global int *dst)
 {
-    if ((get_global_id(0) == 0) && (get_global_id(1) == 0))
+    if (get_local_id(0) == 0 && get_local_id(1) == 0 && get_local_id(2) == 0)
     {
-        dst[0] = (int)get_enqueued_local_size(0);
-        dst[1] = (int)get_enqueued_local_size(1);
+        size_t g = get_group_id(0)
+            + get_num_groups(0)
+                * (get_group_id(1) + get_num_groups(1) * get_group_id(2));
+        for (int i = 0; i < 3; i++)
+        {
+            dst[3 * g + i] = (int)get_enqueued_local_size(i);
+        }
     }
 }
 )";
 
-static const char *enqueued_local_size_1d_code = R"(
-__kernel void test_enqueued_local_size_1d(global int *dst)
+constexpr cl_int sentinel = -1;
+
+struct TestEnqueuedLocalSize
 {
-    int  tid_x = get_global_id(0);
-    if (get_global_id(0) == 0)
+    TestEnqueuedLocalSize(cl_device_id deviceID, cl_context context,
+                          cl_command_queue queue)
+        : device(deviceID), context(context), queue(queue), program(nullptr),
+          kernel(nullptr), outData(nullptr)
+    {}
+
+    virtual cl_int Run() = 0;
+
+    bool device_supports_non_uniform_work_groups()
     {
-        dst[tid_x] = (int)get_enqueued_local_size(0);
+        auto version = get_device_cl_version(device);
+        if (version < Version(2, 0))
+        {
+            return false;
+        }
+        if (version < Version(3, 0))
+        {
+            return true;
+        }
+
+        cl_bool supported = CL_FALSE;
+        cl_int err =
+            clGetDeviceInfo(device, CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT,
+                            sizeof(supported), &supported, nullptr);
+        test_error_ret(err, "clGetDeviceInfo", false);
+        return supported == CL_TRUE;
     }
+
+    cl_int SetUp()
+    {
+        cl_uint max_dims = 0;
+        cl_int err = clGetDeviceInfo(device, CL_DEVICE_MAX_WORK_ITEM_DIMENSIONS,
+                                     sizeof(max_dims), &max_dims, nullptr);
+        test_error(err, "clGetDeviceInfo failed");
+        if (max_dims < 3)
+        {
+            log_info("Device supports %u work-item dimensions, skipping\n",
+                     max_dims);
+            return TEST_SKIPPED_ITSELF;
+        }
+
+        std::string cl_std = "-cl-std=CL";
+        cl_std +=
+            (get_device_cl_version(device) >= Version(3, 0)) ? "3.0" : "2.0";
+        err = create_single_kernel_helper(
+            context, &program, &kernel, 1, &enqueued_local_size_code,
+            "test_enqueued_local_size", cl_std.c_str());
+        test_error(err, "create_single_kernel_helper failed");
+
+        size_t kernel_wgs = 0;
+        err =
+            clGetKernelWorkGroupInfo(kernel, device, CL_KERNEL_WORK_GROUP_SIZE,
+                                     sizeof(kernel_wgs), &kernel_wgs, nullptr);
+        test_error(err, "clGetKernelWorkGroupInfo failed");
+
+        std::vector<size_t> max_item_sizes(max_dims);
+        err = clGetDeviceInfo(device, CL_DEVICE_MAX_WORK_ITEM_SIZES,
+                              max_dims * sizeof(size_t), max_item_sizes.data(),
+                              nullptr);
+        test_error(err, "clGetDeviceInfo failed");
+
+        const size_t target[3] = { 7, 5, 3 };
+        size_t remains = kernel_wgs;
+        for (int d = 0; d < 3; d++)
+        {
+            local[d] = std::min({ target[d], max_item_sizes[d], remains });
+            remains /= local[d];
+        }
+        log_info("Local work size: %zu x %zu x %zu\n", local[0], local[1],
+                 local[2]);
+        return CL_SUCCESS;
+    }
+
+    cl_int RunAndVerify(cl_uint work_dim, const size_t global[3])
+    {
+        size_t num_groups[3] = { 1, 1, 1 };
+        for (cl_uint d = 0; d < work_dim; d++)
+        {
+            num_groups[d] = div_round_up(global[d], local[d]);
+        }
+        const size_t total_groups =
+            num_groups[0] * num_groups[1] * num_groups[2];
+        const size_t buffer_size = 3 * total_groups * sizeof(cl_int);
+
+        cl_int err;
+        outData = clCreateBuffer(context, CL_MEM_READ_WRITE, buffer_size,
+                                 nullptr, &err);
+        test_error(err, "clCreateBuffer failed");
+
+        err = clEnqueueFillBuffer(queue, outData, &sentinel, sizeof(sentinel),
+                                  0, buffer_size, 0, nullptr, nullptr);
+        test_error(err, "clEnqueueFillBuffer failed");
+
+        err = clSetKernelArg(kernel, 0, sizeof(outData), &outData);
+        test_error(err, "clSetKernelArg failed");
+
+        err = clEnqueueNDRangeKernel(queue, kernel, work_dim, nullptr, global,
+                                     local, 0, nullptr, nullptr);
+        test_error(err, "clEnqueueNDRangeKernel failed");
+
+        std::vector<cl_int> result(3 * total_groups);
+        err = clEnqueueReadBuffer(queue, outData, CL_TRUE, 0, buffer_size,
+                                  result.data(), 0, nullptr, nullptr);
+        test_error(err, "clEnqueueReadBuffer failed");
+
+        for (size_t g = 0; g < total_groups; g++)
+        {
+            for (cl_uint i = 0; i < 3; i++)
+            {
+                const size_t expected = (i < work_dim) ? local[i] : 1;
+                if (result[3 * g + i] != static_cast<cl_int>(expected))
+                {
+                    log_error("work_dim %u, global %zu x %zu x %zu, local %zu "
+                              "x %zu x %zu: group %zu, "
+                              "get_enqueued_local_size(%u) returned %d, "
+                              "expected %zu\n",
+                              work_dim, global[0], global[1], global[2],
+                              local[0], local[1], local[2], g, i,
+                              result[3 * g + i], expected);
+                    return TEST_FAIL;
+                }
+            }
+        }
+        return TEST_PASS;
+    }
+
+    cl_device_id device;
+    cl_context context;
+    cl_command_queue queue;
+    clProgramWrapper program;
+    clKernelWrapper kernel;
+    clMemWrapper outData;
+
+    size_t local[3];
+};
+
+struct TestEnqueuedLocalSizeUniform : public TestEnqueuedLocalSize
+{
+    using TestEnqueuedLocalSize::TestEnqueuedLocalSize;
+
+    cl_int Run() override
+    {
+        cl_int err = SetUp();
+        test_error(err, "TestEnqueuedLocalSizeUniform::SetUp failed");
+
+        for (cl_uint work_dim = 1; work_dim <= 3; work_dim++)
+        {
+            size_t global[3] = { 1, 1, 1 };
+            for (cl_uint d = 0; d < work_dim; d++) global[d] = 2 * local[d];
+
+            err = RunAndVerify(work_dim, global);
+            if (err != TEST_PASS) return err;
+        }
+        return TEST_PASS;
+    }
+};
+
+struct TestEnqueuedLocalSizeNonUniform : public TestEnqueuedLocalSize
+{
+    using TestEnqueuedLocalSize::TestEnqueuedLocalSize;
+
+    cl_int Run() override
+    {
+        if (!device_supports_non_uniform_work_groups())
+        {
+            log_info("Non-uniform work-groups not supported, skipping\n");
+            return TEST_SKIPPED_ITSELF;
+        }
+
+        cl_int err = SetUp();
+        test_error_ret(err, "TestEnqueuedLocalSizeNonUniform::SetUp failed",
+                       TEST_FAIL);
+
+        for (cl_uint work_dim = 1; work_dim <= 3; work_dim++)
+        {
+            // NonUniform in one dimension
+            for (cl_uint r = 0; r < work_dim; r++)
+            {
+                if (local[r] <= 2)
+                {
+                    log_info("Local size in dimension %u is %zu, skipping\n", r,
+                             local[r]);
+                    continue;
+                }
+
+                size_t global[3] = { 1, 1, 1 };
+                for (cl_uint d = 0; d < work_dim; d++) global[d] = 2 * local[d];
+                global[r] += 2;
+
+                err = RunAndVerify(work_dim, global);
+                test_error_ret(
+                    err,
+                    "TestEnqueuedLocalSizeNonUniform::RunAndVerify failed",
+                    TEST_FAIL);
+            }
+
+            // NonUniform in all dimensions
+            if (work_dim > 1)
+            {
+                size_t global[3] = { 1, 1, 1 };
+                bool all_reducible = true;
+                for (cl_uint d = 0; d < work_dim; d++)
+                {
+                    if (local[d] <= 2) all_reducible = false;
+                    global[d] = 2 * local[d] + 2;
+                }
+                if (!all_reducible) continue;
+
+                err = RunAndVerify(work_dim, global);
+                test_error_ret(
+                    err,
+                    "TestEnqueuedLocalSizeNonUniform::RunAndVerify failed",
+                    TEST_FAIL);
+            }
+        }
+        return TEST_PASS;
+    }
+};
+
+struct TestEnqueuedLocalSizeNonUniformOnly : public TestEnqueuedLocalSize
+{
+    using TestEnqueuedLocalSize::TestEnqueuedLocalSize;
+
+    cl_int Run() override
+    {
+        if (!device_supports_non_uniform_work_groups())
+        {
+            log_info("Non-uniform work-groups not supported, skipping\n");
+            return TEST_SKIPPED_ITSELF;
+        }
+
+        cl_int err = SetUp();
+        test_error_ret(err,
+                       "TestEnqueuedLocalSizeNonUniformOnly::SetUp failed\n",
+                       TEST_FAIL);
+
+        for (cl_uint work_dim = 1; work_dim <= 3; work_dim++)
+        {
+            // global < local work size in one dimension
+            for (cl_uint r = 0; r < work_dim; r++)
+            {
+                if (local[r] <= 2)
+                {
+                    log_info("Local size in dimension %u is %zu, skipping", r,
+                             local[r]);
+                    continue;
+                }
+
+                size_t global[3] = { 1, 1, 1 };
+                for (cl_uint d = 0; d < work_dim; d++) global[d] = 2 * local[d];
+                global[r] = local[r] - 1;
+
+                err = RunAndVerify(work_dim, global);
+                test_error_ret(err,
+                               "TestEnqueuedLocalSizeNonUniformOnly::"
+                               "RunAndVerify failed",
+                               TEST_FAIL);
+            }
+
+            // global < local work size in all dimensions
+            if (work_dim > 1) // work_dim==1 already handled
+            {
+                size_t global[3] = { 1, 1, 1 };
+                bool all_reducible = true;
+                for (cl_uint d = 0; d < work_dim; d++)
+                {
+                    if (local[d] <= 2) all_reducible = false;
+                    global[d] = local[d] - 1;
+                }
+                if (!all_reducible) continue;
+
+                err = RunAndVerify(work_dim, global);
+                test_error_ret(err,
+                               "TestEnqueuedLocalSizeNonUniformOnly::"
+                               "RunAndVerify failed",
+                               TEST_FAIL);
+            }
+        }
+        return TEST_PASS;
+    }
+};
+
+} // anonymous namespace
+
+REGISTER_TEST_VERSION(enqueued_local_size_uniform, Version(2, 0))
+{
+    TestEnqueuedLocalSizeUniform test(device, context, queue);
+    return test.Run();
 }
-)";
 
-
-static int verify_enqueued_local_size(int *result, size_t *expected, int n)
+REGISTER_TEST_VERSION(enqueued_local_size_non_uniform, Version(2, 0))
 {
-    int i;
-    for (i = 0; i < n; i++)
-    {
-        if (result[i] != (int)expected[i])
-        {
-            log_error("get_enqueued_local_size failed\n");
-            return -1;
-        }
-    }
-    log_info("get_enqueued_local_size passed\n");
-    return 0;
+    TestEnqueuedLocalSizeNonUniform test(device, context, queue);
+    return test.Run();
 }
 
-
-REGISTER_TEST_VERSION(enqueued_local_size, Version(2, 0))
+REGISTER_TEST_VERSION(enqueued_local_size_non_uniform_only, Version(2, 0))
 {
-    clMemWrapper stream;
-    clProgramWrapper program[2];
-    clKernelWrapper kernel[2];
-
-    cl_int output_ptr[2];
-    size_t globalsize[2];
-    size_t localsize[2];
-    int err;
-
-    // For an OpenCL-3.0 device that does not support non-uniform work-groups
-    // we cannot enqueue local sizes which do not divide the global dimensions
-    // but we can still run the test checking that get_enqueued_local_size ==
-    // get_local_size.
-    bool use_uniform_work_groups{ false };
-    if (get_device_cl_version(device) >= Version(3, 0))
-    {
-        cl_bool areNonUniformWorkGroupsSupported = false;
-        err = clGetDeviceInfo(device, CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT,
-                              sizeof(areNonUniformWorkGroupsSupported),
-                              &areNonUniformWorkGroupsSupported, nullptr);
-        test_error_ret(err, "clGetDeviceInfo failed.", TEST_FAIL);
-
-        if (CL_FALSE == areNonUniformWorkGroupsSupported)
-        {
-            log_info("Non-uniform work group sizes are not supported, "
-                     "enqueuing with uniform workgroups\n");
-            use_uniform_work_groups = true;
-        }
-    }
-
-    stream = clCreateBuffer(context, CL_MEM_READ_WRITE, 2 * sizeof(cl_int),
-                            nullptr, &err);
-    test_error(err, "clCreateBuffer failed.");
-
-    std::string cl_std = "-cl-std=CL";
-    cl_std += (get_device_cl_version(device) >= Version(3, 0)) ? "3.0" : "2.0";
-    err = create_single_kernel_helper(
-        context, &program[0], &kernel[0], 1, &enqueued_local_size_1d_code,
-        "test_enqueued_local_size_1d", cl_std.c_str());
-    test_error(err, "create_single_kernel_helper failed");
-    err = create_single_kernel_helper(
-        context, &program[1], &kernel[1], 1, &enqueued_local_size_2d_code,
-        "test_enqueued_local_size_2d", cl_std.c_str());
-    test_error(err, "create_single_kernel_helper failed");
-
-    err = clSetKernelArg(kernel[0], 0, sizeof stream, &stream);
-    test_error(err, "clSetKernelArgs failed.");
-    err = clSetKernelArg(kernel[1], 0, sizeof stream, &stream);
-    test_error(err, "clSetKernelArgs failed.");
-
-    globalsize[0] = static_cast<size_t>(num_elements);
-    globalsize[1] = static_cast<size_t>(num_elements);
-
-    size_t max_wgs;
-    err = clGetDeviceInfo(device, CL_DEVICE_MAX_WORK_GROUP_SIZE,
-                          sizeof(max_wgs), &max_wgs, nullptr);
-    test_error(err, "clGetDeviceInfo failed.");
-
-    localsize[0] = std::min<size_t>(16, max_wgs);
-    localsize[1] = std::min<size_t>(11, max_wgs / localsize[0]);
-    // If we need to use uniform workgroups because non-uniform workgroups are
-    // not supported, round up to the next global size that is divisible by the
-    // local size.
-    if (use_uniform_work_groups)
-    {
-        if (globalsize[0] % localsize[0])
-        {
-            globalsize[0] += (localsize[0] - (globalsize[0] % localsize[0]));
-        }
-        if (globalsize[1] % localsize[1])
-        {
-            globalsize[1] += (localsize[1] - (globalsize[1] % localsize[1]));
-        }
-    }
-
-    err = clEnqueueNDRangeKernel(queue, kernel[1], 2, nullptr, globalsize,
-                                 localsize, 0, nullptr, nullptr);
-    test_error(err, "clEnqueueNDRangeKernel failed.");
-
-    err = clEnqueueReadBuffer(queue, stream, CL_BLOCKING, 0, 2 * sizeof(int),
-                              output_ptr, 0, nullptr, nullptr);
-    test_error(err, "clEnqueueReadBuffer failed.");
-
-    err = verify_enqueued_local_size(output_ptr, localsize, 2);
-
-    globalsize[0] = static_cast<size_t>(num_elements);
-    localsize[0] = 9;
-    if (use_uniform_work_groups && (globalsize[0] % localsize[0]))
-    {
-        globalsize[0] += (localsize[0] - (globalsize[0] % localsize[0]));
-    }
-    err = clEnqueueNDRangeKernel(queue, kernel[1], 1, nullptr, globalsize,
-                                 localsize, 0, nullptr, nullptr);
-    test_error(err, "clEnqueueNDRangeKernel failed.");
-
-    err = clEnqueueReadBuffer(queue, stream, CL_BLOCKING, 0, 2 * sizeof(int),
-                              output_ptr, 0, nullptr, nullptr);
-    test_error(err, "clEnqueueReadBuffer failed.");
-
-    err = verify_enqueued_local_size(output_ptr, localsize, 1);
-
-    return err;
+    TestEnqueuedLocalSizeNonUniformOnly test(device, context, queue);
+    return test.Run();
 }

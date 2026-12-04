@@ -8,6 +8,13 @@
             "negative_create_image_with_properties": "fail"
         }
     },
+    "test_basic": {
+        "": {
+            "enqueued_local_size_non_uniform": "pass",
+            "enqueued_local_size_non_uniform_only": "pass",
+            "enqueued_local_size_uniform": "pass"
+        }
+    },
     "test_bruteforce": {
         "--wimpy -1": {
             "acos": "pass",
