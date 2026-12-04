@@ -259,7 +259,7 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
         const cl_device_fp_config fpConfig = get_default_rounding_mode(device);
         if (fpConfig == 0)
         {
-            test_error(-1, "failed to query device rounding mode");
+            test_fail("Failed to query device rounding mode\n");
         }
 
         hostRound = get_round();
