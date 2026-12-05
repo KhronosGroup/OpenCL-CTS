@@ -8,6 +8,11 @@
             "negative_create_image_with_properties": "fail"
         }
     },
+    "test_basic": {
+        "": {
+            "vector_creation": "pass"
+        }
+    },
     "test_bruteforce": {
         "--wimpy -1": {
             "acos": "pass",
