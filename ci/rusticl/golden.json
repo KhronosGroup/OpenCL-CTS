@@ -9,6 +9,12 @@
             "negative_enqueue_invalid_work_dim": "pass"
         }
     },
+    "test_atomics": {
+        "": {
+            "atomic_max": "pass",
+            "atomic_min": "pass"
+        }
+    },
     "test_bruteforce": {
         "--wimpy -1": {
             "math_edge_cases": "pass"

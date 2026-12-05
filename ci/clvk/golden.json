@@ -8,6 +8,12 @@
             "negative_create_image_with_properties": "fail"
         }
     },
+    "test_atomics": {
+        "": {
+            "atomic_max": "pass",
+            "atomic_min": "pass"
+        }
+    },
     "test_bruteforce": {
         "--wimpy -1": {
             "acos": "pass",
