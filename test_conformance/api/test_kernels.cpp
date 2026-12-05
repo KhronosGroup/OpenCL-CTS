@@ -799,8 +799,6 @@ REGISTER_TEST(negative_set_kernel_arg_invalid_image_msaa)
     REQUIRE_EXTENSION("cl_khr_gl_msaa_sharing");
 
     cl_int error = CL_SUCCESS;
-    clProgramWrapper program;
-    clKernelWrapper kernel;
 
     std::vector<std::pair<std::string, std::string>> image_types = {
         { "image2d_msaa_t", "2" },
@@ -822,6 +820,8 @@ REGISTER_TEST(negative_set_kernel_arg_invalid_image_msaa)
             str_sprintf(std::string(sample_arg_image_msaa_test_kernel),
                         el.first.c_str(), el.second.c_str(), el.second.c_str());
 
+        clProgramWrapper program;
+        clKernelWrapper kernel;
         const char *ptr = program_source.c_str();
         error = create_single_kernel_helper(context, &program, &kernel, 1, &ptr,
                                             "arg_image_test");
@@ -844,8 +844,6 @@ REGISTER_TEST(negative_set_kernel_arg_invalid_image)
     PASSIVE_REQUIRE_IMAGE_SUPPORT(device)
 
     cl_int error = CL_SUCCESS;
-    clProgramWrapper program;
-    clKernelWrapper kernel;
 
     const bool has_depth_images =
         is_extension_available(device, "cl_khr_depth_images");
@@ -879,6 +877,8 @@ REGISTER_TEST(negative_set_kernel_arg_invalid_image)
             str_sprintf(std::string(sample_arg_image_test_kernel),
                         el.first.c_str(), el.second.c_str(), el.second.c_str());
 
+        clProgramWrapper program;
+        clKernelWrapper kernel;
         const char *ptr = program_source.c_str();
         error = create_single_kernel_helper(context, &program, &kernel, 1, &ptr,
                                             "arg_image_test");
