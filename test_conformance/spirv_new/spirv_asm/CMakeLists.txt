@@ -357,6 +357,14 @@ set(spirv_sources
     phi_3.spvasm64
     phi_4.spvasm32
     phi_4.spvasm64
+    printf_operands_scalar_fp32.spvasm32
+    printf_operands_scalar_fp32.spvasm64
+    printf_operands_scalar_fp64.spvasm32
+    printf_operands_scalar_fp64.spvasm64
+    printf_operands_scalar_int32.spvasm32
+    printf_operands_scalar_int32.spvasm64
+    printf_operands_scalar_int64.spvasm32
+    printf_operands_scalar_int64.spvasm64
     ptr_access_chain_array.spvasm32
     ptr_access_chain_array.spvasm64
     ptr_access_chain_inbounds_array.spvasm32
@@ -433,6 +441,10 @@ set(spirv_sources
     spv1.4/usersemantic_memberdecoratestring.spvasm64
     spv1.5/basic.spvasm32
     spv1.5/basic.spvasm64
+    spv1.5/non_uniform_broadcast_dynamic_index.spvasm32
+    spv1.5/non_uniform_broadcast_dynamic_index.spvasm64
+    spv1.5/ptr_bitcast.spvasm32
+    spv1.5/ptr_bitcast.spvasm64
     spv1.6/basic.spvasm32
     spv1.6/basic.spvasm64
     spv1.6/image_operand_nontemporal.spvasm32
