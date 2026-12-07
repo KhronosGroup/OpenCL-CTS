@@ -51,6 +51,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           variant: sccache
+          max-size: 500M
           key: ${{ matrix.os }}-${{ matrix.arch }}
       - name: Fetch OpenCL Headers
         shell: bash
@@ -196,6 +197,7 @@ jobs:
                 -DVULKAN_LIB_DIR='${{ github.workspace }}'/Vulkan-Loader/build/loader/ \
                 ${CMAKE_ADDITIONAL_CONFIG_ARGS}
           cmake --build . --parallel
+          cmake --build . --target check_csv
 
   build-windows-msys2:
     name: Build windows-latest msys2 mingw64 gcc
@@ -221,6 +223,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           variant: sccache
+          max-size: 500M
           key: windows-latest-msys2
       - name: Fetch dependencies
         run: |

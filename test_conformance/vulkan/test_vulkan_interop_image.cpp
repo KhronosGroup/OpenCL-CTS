@@ -23,7 +23,9 @@
 #include <algorithm>
 
 #include "vulkan_test_base.h"
+#ifdef VULKAN_IS_SUPPORTED
 #include "opencl_vulkan_wrapper.hpp"
+#endif
 
 namespace {
 
@@ -53,6 +55,7 @@ struct Params
     uint32_t numImage2DDescriptors;
 };
 
+#ifdef VULKAN_IS_SUPPORTED
 cl_device_id deviceId = NULL;
 size_t max_width = MAX_2D_IMAGE_WIDTH;
 size_t max_height = MAX_2D_IMAGE_HEIGHT;
@@ -1402,6 +1405,7 @@ CLEANUP:
     if (dstBufferPtr) free(dstBufferPtr);
     return err;
 }
+#endif
 
 struct ImageCommonTest : public VulkanTestBase
 {
@@ -1410,6 +1414,7 @@ struct ImageCommonTest : public VulkanTestBase
         : VulkanTestBase(device, context, queue, nelems)
     {}
 
+#ifdef VULKAN_IS_SUPPORTED
     int test_image_common()
     {
         cl_int err = CL_SUCCESS;
@@ -1564,8 +1569,16 @@ struct ImageCommonTest : public VulkanTestBase
 
         return err;
     }
+#endif
 
-    cl_int Run() override { return test_image_common(); }
+    cl_int Run() override
+    {
+#ifdef VULKAN_IS_SUPPORTED
+        return test_image_common();
+#else
+        return TEST_FAIL;
+#endif
+    }
 };
 
 } // anonymous namespace

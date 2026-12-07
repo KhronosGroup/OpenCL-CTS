@@ -42,15 +42,9 @@ struct MutableDispatchWorkDim : public InfoMutableCommandBufferTest
 
     bool Skip() override
     {
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
-
-        bool mutable_support =
-            !clGetDeviceInfo(
-                device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                sizeof(mutable_capabilities), &mutable_capabilities, nullptr)
-            && (mutable_capabilities & CL_MUTABLE_DISPATCH_GLOBAL_SIZE_KHR);
-
-        return !mutable_support || InfoMutableCommandBufferTest::Skip();
+        if (InfoMutableCommandBufferTest::Skip()) return true;
+        return (mutable_capabilities & CL_MUTABLE_DISPATCH_GLOBAL_SIZE_KHR)
+            == 0;
     }
 
     bool Verify(cl_mem buffer, cl_uint expected_value, size_t total_elements)

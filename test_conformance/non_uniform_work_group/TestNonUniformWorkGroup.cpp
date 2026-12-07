@@ -22,6 +22,7 @@ size_t TestNonUniformWorkGroup::_maxLocalWorkgroupSize = 0;
 bool TestNonUniformWorkGroup::_strictMode = false;
 
 // Main Kernel source code
+// clang-format off
 static const char *KERNEL_FUNCTION =
   NL "#define MAX_DIMS 3"
   NL "typedef struct _DataContainerAttrib"
@@ -232,7 +233,8 @@ static const char *KERNEL_FUNCTION =
   NL "#endif"
   NL "#ifdef TESTATOMICS"
   NL "    __local unsigned int localAtomicTestVariable;"
-  NL "    localAtomicTestVariable = 0;"
+  NL "    if (get_local_id(0) == 0 && get_local_id(1) == 0 && get_local_id(2) == 0)"
+  NL "      localAtomicTestVariable = 0;"
   NL "    barrier(CLK_LOCAL_MEM_FENCE);"
   NL "    testAtomics(globalAtomicTestVariable, &localAtomicTestVariable);"
   NL "    barrier(CLK_LOCAL_MEM_FENCE);"
@@ -242,6 +244,7 @@ static const char *KERNEL_FUNCTION =
   NL "#endif"
   NL "}"
   NL ;
+// clang-format on
 
 TestNonUniformWorkGroup::TestNonUniformWorkGroup(
     const cl_device_id &device, const cl_context &context,
