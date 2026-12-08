@@ -22,6 +22,7 @@
 
 #include <cerrno> // errno, error constants
 #include <climits> // PATH_MAX
+#include <cstdio> // snprintf, sprintf
 #include <cstdlib> // abort, _splitpath, _makepath
 #include <cstring> // strdup, strerror_r
 #include <sstream>
@@ -30,7 +31,6 @@
 
 #if defined(__ANDROID__)
 #include <android/api-level.h>
-#include "harness/mt19937.h"
 #endif
 
 #if !defined(_WIN32)
@@ -572,6 +572,16 @@ char* get_temp_filename()
     sprintf(gFileName, "/tmp/tmpfile.XXXXXX");
     int fd = mkstemp(gFileName);
     if (fd == -1) return strdup(gFileName);
+    close(fd);
+#elif defined(__ANDROID__)
+    const char* tmpdir = getenv("TMPDIR");
+    if (tmpdir == nullptr || tmpdir[0] == '\0') tmpdir = "/data/local/tmp";
+    int len =
+        snprintf(gFileName, sizeof(gFileName), "%s/tmpfile.XXXXXX", tmpdir);
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(gFileName))
+        return strdup("");
+    int fd = mkstemp(gFileName);
+    if (fd == -1) return strdup("");
     close(fd);
 #elif defined(_WIN32)
     UINT ret = GetTempFileName(".", "tmp", 0, gFileName);
