@@ -122,6 +122,50 @@ jobs:
     steps:
       - name: Checkout OpenCL CTS
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Prepare test commands and base cache key
+        id: base
+        env:
+          DRIVER: ${{ matrix.driver }}
+          TRIGGER_TEXT: ${{ needs.check-triggers.outputs.trigger_text }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          COMMANDS_FILE: ${{ runner.temp }}/test_commands.txt
+        run: |
+          printf '%s\n' "$TRIGGER_TEXT" \
+            | grep -oP "^\[run-tests?(?:-${DRIVER})?:\s*\K[^\]]+" \
+            | sed 's/\r$//;s/^[[:space:]]*//;s/[[:space:]]*$//' \
+            | awk 'NF' \
+            | sort -u > "$COMMANDS_FILE"
+          cat "$COMMANDS_FILE"
+
+          if git rev-parse --verify --quiet HEAD^2 >/dev/null 2>&1; then
+            RESOLVED_BASE=$(git rev-parse HEAD^1)
+          else
+            RESOLVED_BASE="$BASE_SHA"
+          fi
+          CACHE_KEY=$( { printf '%s\n' "$RESOLVED_BASE"; cat "$COMMANDS_FILE"; } | sha256sum | awk '{print $1}' )
+          echo "sha=$RESOLVED_BASE" >> "$GITHUB_OUTPUT"
+          echo "cache_key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Cache base test results
+        id: base-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/base-results-cache
+          key: cts-baseline-v1-${{ matrix.driver }}-${{ steps.base.outputs.cache_key }}-${{ hashFiles('.github/**', 'ci/**') }}
+
+      - name: Prepare base worktree
+        if: steps.base-cache.outputs.cache-hit != 'true'
+        env:
+          RESOLVED_BASE: ${{ steps.base.outputs.sha }}
+          BASE_SRC_DIR: ${{ runner.temp }}/base-src
+        run: |
+          if ! git cat-file -e "${RESOLVED_BASE}^{commit}" 2>/dev/null; then
+            git fetch --depth=1 origin "$RESOLVED_BASE"
+          fi
+          git worktree add --detach "$BASE_SRC_DIR" "$RESOLVED_BASE"
 
       - name: Setup PoCL
         if: matrix.driver == 'pocl'
@@ -135,11 +179,43 @@ jobs:
         if: matrix.driver == 'clvk'
         uses: ./.github/actions/setup-clvk
 
-      - name: Build OpenCL-CTS
+      - name: Build OpenCL-CTS (PR)
         uses: ./.github/actions/build-cts
+        with:
+          source-dir: .
+          build-dir: ${{ runner.temp }}/build-head
+          install-dir: ${{ runner.temp }}/install-head
+          setup-deps: 'true'
+          sccache-basedirs: ${{ github.workspace }}:${{ runner.temp }}/base-src:${{ runner.temp }}/build-head:${{ runner.temp }}/build-base
 
-      - name: Run OpenCL-CTS
+      - name: Build OpenCL-CTS (Base)
+        if: steps.base-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-cts
+        with:
+          source-dir: ${{ runner.temp }}/base-src
+          build-dir: ${{ runner.temp }}/build-base
+          install-dir: ${{ runner.temp }}/install-base
+          setup-deps: 'false'
+
+      - name: Run and Compare OpenCL-CTS
         uses: ./.github/actions/run-cts
         with:
           driver: ${{ matrix.driver }}
-          trigger-text: ${{ needs.check-triggers.outputs.trigger_text }}
+          commands-file: ${{ runner.temp }}/test_commands.txt
+          head-install-dir: ${{ runner.temp }}/install-head
+          base-install-dir: ${{ runner.temp }}/install-base
+          base-cache-file: ${{ runner.temp }}/base-results-cache/baseline.json
+          pr-number: ${{ github.event.pull_request.number }}
+          base-sha: ${{ steps.base.outputs.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          report-path: ${{ runner.temp }}/report-${{ matrix.driver }}.json
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cts-test-report-${{ matrix.driver }}
+          path: ${{ runner.temp }}/report-${{ matrix.driver }}.json
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 14
