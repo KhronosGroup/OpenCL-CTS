@@ -61,6 +61,15 @@ const char *mix_fn_code_pattern_v3_scalar =
 #define MAX_ERR 1e-3
 
 namespace {
+struct RoundingGuard {
+    RoundingMode old_mode;
+    RoundingGuard(RoundingMode new_mode) {
+        old_mode = set_round(new_mode, kfloat);
+    }
+    ~RoundingGuard() {
+        set_round(old_mode, kfloat);
+    }
+};
 
 double mix_half_error(const double x, const double y, const double r,
                       const double o)
@@ -252,7 +261,6 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
 
     int num_elements = n_elems * (1 << (kTotalVecCount - 1));
 
-    [[maybe_unused]] RoundingMode hostRound;
     [[maybe_unused]] RoundingMode deviceRound;
     if constexpr (std::is_same<T, float>::value)
     {
@@ -261,8 +269,6 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
         {
             test_fail("Failed to query device rounding mode\n");
         }
-
-        hostRound = get_round();
         deviceRound = (fpConfig == CL_FP_ROUND_TO_ZERO) ? kRoundTowardZero
                                                         : kRoundToNearestEven;
     }
@@ -384,15 +390,24 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                                   NULL, NULL);
         test_error(err, "Unable to read results");
 
+        int verify_err = 0;
         if constexpr (std::is_same<T, float>::value)
         {
-            // Set CPU rounding mode to match that of the device
-            set_round(deviceRound, kfloat);
+            RoundingGuard guard(deviceRound);
+            verify_err =
+                verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
+                           &input_ptr[2].front(), &output_ptr.front(), n_elems,
+                           g_arrVecSizes[i], vecParam);
+        }
+        else
+        {
+            verify_err =
+                verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
+                           &input_ptr[2].front(), &output_ptr.front(), n_elems,
+                           g_arrVecSizes[i], vecParam);
         }
 
-        if (verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
-                       &input_ptr[2].front(), &output_ptr.front(), n_elems,
-                       g_arrVecSizes[i], vecParam))
+        if (verify_err)
         {
             log_error("mix %s%d%s test failed\n", tname.c_str(),
                       ((g_arrVecSizes[i])),
@@ -406,13 +421,6 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                      vecParam ? "" : std::string(", " + tname).c_str());
             err = 0;
         }
-
-        if constexpr (std::is_same<T, float>::value)
-        {
-            // Restore the original CPU rounding mode
-            set_round(hostRound, kfloat);
-        }
-
         if (err) break;
     }
 
