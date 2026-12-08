@@ -61,15 +61,24 @@ const char *mix_fn_code_pattern_v3_scalar =
 #define MAX_ERR 1e-3
 
 namespace {
-struct RoundingGuard
+template <typename T> struct RoundingGuard
 {
     RoundingMode old_mode;
     RoundingGuard(RoundingMode new_mode)
     {
-        old_mode = get_round();
-        set_round(new_mode, kfloat);
+        if constexpr (std::is_same<T, float>::value)
+        {
+            old_mode = get_round();
+            set_round(new_mode, kfloat);
+        }
     }
-    ~RoundingGuard() { set_round(old_mode, kfloat); }
+    ~RoundingGuard()
+    {
+        if constexpr (std::is_same<T, float>::value)
+        {
+            set_round(old_mode, kfloat);
+        }
+    }
 };
 
 double mix_half_error(const double x, const double y, const double r,
@@ -262,7 +271,7 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
 
     int num_elements = n_elems * (1 << (kTotalVecCount - 1));
 
-    [[maybe_unused]] RoundingMode deviceRound;
+    RoundingMode deviceRound = kRoundToNearestEven;
     if constexpr (std::is_same<T, float>::value)
     {
         const cl_device_fp_config fpConfig = get_default_rounding_mode(device);
@@ -391,24 +400,11 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                                   NULL, NULL);
         test_error(err, "Unable to read results");
 
-        int verify_err = 0;
-        if constexpr (std::is_same<T, float>::value)
-        {
-            RoundingGuard guard(deviceRound);
-            verify_err =
-                verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
-                           &input_ptr[2].front(), &output_ptr.front(), n_elems,
-                           g_arrVecSizes[i], vecParam);
-        }
-        else
-        {
-            verify_err =
-                verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
-                           &input_ptr[2].front(), &output_ptr.front(), n_elems,
-                           g_arrVecSizes[i], vecParam);
-        }
+        RoundingGuard<T> guard(deviceRound);
 
-        if (verify_err)
+        if (verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
+                       &input_ptr[2].front(), &output_ptr.front(), n_elems,
+                       g_arrVecSizes[i], vecParam))
         {
             log_error("mix %s%d%s test failed\n", tname.c_str(),
                       ((g_arrVecSizes[i])),
@@ -422,6 +418,7 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                      vecParam ? "" : std::string(", " + tname).c_str());
             err = 0;
         }
+
         if (err) break;
     }
 
