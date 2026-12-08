@@ -63,8 +63,8 @@ const char *mix_fn_code_pattern_v3_scalar =
 namespace {
 template <typename T> struct RoundingGuard
 {
-    RoundingMode old_mode;
-    RoundingGuard(RoundingMode new_mode)
+    [[maybe_unused]] RoundingMode old_mode;
+    RoundingGuard([[maybe_unused]] RoundingMode new_mode)
     {
         if constexpr (std::is_same<T, float>::value)
         {
