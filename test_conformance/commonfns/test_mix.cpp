@@ -66,7 +66,8 @@ struct RoundingGuard
     RoundingMode old_mode;
     RoundingGuard(RoundingMode new_mode)
     {
-        old_mode = set_round(new_mode, kfloat);
+        old_mode = get_round();
+        set_round(new_mode, kfloat);
     }
     ~RoundingGuard() { set_round(old_mode, kfloat); }
 };
