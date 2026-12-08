@@ -61,14 +61,14 @@ const char *mix_fn_code_pattern_v3_scalar =
 #define MAX_ERR 1e-3
 
 namespace {
-struct RoundingGuard {
+struct RoundingGuard
+{
     RoundingMode old_mode;
-    RoundingGuard(RoundingMode new_mode) {
+    RoundingGuard(RoundingMode new_mode)
+    {
         old_mode = set_round(new_mode, kfloat);
     }
-    ~RoundingGuard() {
-        set_round(old_mode, kfloat);
-    }
+    ~RoundingGuard() { set_round(old_mode, kfloat); }
 };
 
 double mix_half_error(const double x, const double y, const double r,
