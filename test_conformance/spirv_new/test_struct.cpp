@@ -17,8 +17,6 @@
 #include "testBase.h"
 #include "types.hpp"
 
-#include <string>
-
 static int test_struct_helper(cl_device_id deviceID, cl_context context,
                               cl_command_queue queue, const char* filename,
                               const char* kernelname)

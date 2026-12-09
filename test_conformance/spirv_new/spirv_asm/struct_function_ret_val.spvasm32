@@ -13,7 +13,7 @@
 %pptr_struct_S = OpTypePointer Function %struct_S
       %uint2 = OpTypeVector %uint 2
    %func_sig = OpTypeFunction %struct_S %uint2
-  %pttr_uint = OpTypePointer Function %uint
+  %pptr_uint = OpTypePointer Function %uint
   %gptr_uint = OpTypePointer CrossWorkgroup %uint
  %kernel_sig = OpTypeFunction %void %gptr_uint %uint2
        %func = OpFunction %struct_S None %func_sig
@@ -21,10 +21,10 @@
  %func_entry = OpLabel
     %ps_func = OpVariable %pptr_struct_S Function
     %arg_v_x = OpCompositeExtract %uint %arg_v 0
-  %ps_func_x = OpInBoundsPtrAccessChain %pttr_uint %ps_func %uint_0 %uint_0
+  %ps_func_x = OpInBoundsPtrAccessChain %pptr_uint %ps_func %uint_0 %uint_0
                OpStore %ps_func_x %arg_v_x Aligned 4
     %arg_v_y = OpCompositeExtract %uint %arg_v 1
-  %ps_func_y = OpInBoundsPtrAccessChain %pttr_uint %ps_func %uint_0 %uint_1
+  %ps_func_y = OpInBoundsPtrAccessChain %pptr_uint %ps_func %uint_0 %uint_1
                OpStore %ps_func_y %arg_v_y Aligned 4
       %s_ret = OpLoad %struct_S %ps_func Aligned 4
                OpReturnValue %s_ret
@@ -36,9 +36,9 @@
          %ps = OpVariable %pptr_struct_S Function
           %s = OpFunctionCall %struct_S %func %v
                OpStore %ps %s Aligned 4
-       %ps_x = OpInBoundsPtrAccessChain %pttr_uint %ps %uint_0 %uint_0
+       %ps_x = OpInBoundsPtrAccessChain %pptr_uint %ps %uint_0 %uint_0
         %s_x = OpLoad %uint %ps_x Aligned 4
-       %ps_y = OpInBoundsPtrAccessChain %pttr_uint %ps %uint_0 %uint_1
+       %ps_y = OpInBoundsPtrAccessChain %pptr_uint %ps %uint_0 %uint_1
         %s_y = OpLoad %uint %ps_y Aligned 4
         %sum = OpIAdd %uint %s_x %s_y
                OpStore %dst %sum Aligned 4

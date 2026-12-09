@@ -10,7 +10,6 @@ set(${MODULE_NAME}_SOURCES
   test_get_program_il.cpp
   test_linkage.cpp
   test_no_integer_wrap_decoration.cpp
-  test_struct.cpp
   test_op_access_chain.cpp
   test_op_atomic.cpp
   test_op_branch_conditional.cpp
@@ -34,6 +33,7 @@ set(${MODULE_NAME}_SOURCES
   test_spirv_14.cpp
   test_spirv_15.cpp
   test_spirv_16.cpp
+  test_struct.cpp
 )
 
 set(TEST_HARNESS_SOURCES
