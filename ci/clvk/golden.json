@@ -564,10 +564,11 @@
     "test_spirv_new": {
         "": {
             "struct_handling_function_arg_ptr": "skip",
+            "struct_handling_function_arg_ptr_byval": "skip",
             "struct_handling_function_arg_val": "skip",
             "struct_handling_function_ret_ptr": "skip",
             "struct_handling_function_ret_val": "skip",
-            "struct_handling_kernel_arg_ptr": "skip",
+            "struct_handling_kernel_arg_ptr_byval": "skip",
             "struct_handling_kernel_arg_val": "skip"
         }
     },

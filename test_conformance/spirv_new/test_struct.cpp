@@ -69,6 +69,13 @@ REGISTER_TEST(struct_handling_function_arg_ptr)
                               "struct_function_argument_ptr", "func_arg_ptr");
 }
 
+REGISTER_TEST(struct_handling_function_arg_ptr_byval)
+{
+    return test_struct_helper(device, context, queue,
+                              "struct_function_argument_ptr_byval",
+                              "func_arg_ptr_byval");
+}
+
 REGISTER_TEST(struct_handling_function_arg_val)
 {
     return test_struct_helper(device, context, queue,
@@ -87,10 +94,11 @@ REGISTER_TEST(struct_handling_function_ret_val)
                               "func_ret_val");
 }
 
-REGISTER_TEST(struct_handling_kernel_arg_ptr)
+REGISTER_TEST(struct_handling_kernel_arg_ptr_byval)
 {
     return test_struct_helper(device, context, queue,
-                              "struct_kernel_argument_ptr", "kernel_arg_ptr");
+                              "struct_kernel_argument_ptr_byval",
+                              "kernel_arg_ptr_byval");
 }
 
 REGISTER_TEST(struct_handling_kernel_arg_val)

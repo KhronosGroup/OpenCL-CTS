@@ -4,7 +4,6 @@
                OpCapability Kernel
                OpMemoryModel Physical32 OpenCL
                OpEntryPoint Kernel %kernel "func_arg_ptr"
-               OpDecorate %arg_ps FuncParamAttr ByVal
                OpDecorate %arg_ps Alignment 4
                OpDecorate %dst Alignment 4
        %uint = OpTypeInt 32 0
