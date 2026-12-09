@@ -51,6 +51,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           variant: sccache
+          max-size: 500M
           key: ${{ matrix.os }}-${{ matrix.arch }}
       - name: Fetch OpenCL Headers
         shell: bash
@@ -222,6 +223,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           variant: sccache
+          max-size: 500M
           key: windows-latest-msys2
       - name: Fetch dependencies
         run: |
