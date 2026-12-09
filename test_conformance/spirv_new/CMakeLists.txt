@@ -33,6 +33,7 @@ set(${MODULE_NAME}_SOURCES
   test_spirv_14.cpp
   test_spirv_15.cpp
   test_spirv_16.cpp
+  test_struct.cpp
 )
 
 set(TEST_HARNESS_SOURCES
