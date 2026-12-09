@@ -1,0 +1,116 @@
+name: Report Test Results
+on:
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    name: Post PR Test Report
+    runs-on: ubuntu-24.04
+    if: github.event.workflow_run.event == 'pull_request'
+    steps:
+      - name: Check for test report artifacts
+        id: artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          COUNT=$(gh api --paginate "/repos/${REPO}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '[.artifacts[] | select((.name | startswith("cts-test-report-")) and (.expired | not))] | length' \
+            | awk '{s+=$1} END {print s+0}')
+          echo "Found $COUNT test report artifact(s)."
+          if [ "$COUNT" -gt 0 ]; then
+            echo "has_reports=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_reports=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout reporter script
+        if: steps.artifacts.outputs.has_reports == 'true'
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: ci/format_report.py
+          sparse-checkout-cone-mode: false
+
+      - name: Download test report artifacts
+        if: steps.artifacts.outputs.has_reports == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: cts-test-report-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Fetch workflow job metadata
+        if: steps.artifacts.outputs.has_reports == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+          JOBS_JSON: ${{ runner.temp }}/jobs.json
+        run: |
+          gh api --paginate "/repos/${REPO}/actions/runs/${RUN_ID}/jobs" \
+            | jq -s '[.[].jobs[]]' > "$JOBS_JSON" || echo '[]' > "$JOBS_JSON"
+
+      - name: Format report and post PR comment
+        if: steps.artifacts.outputs.has_reports == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          REPO_URL: "${{ github.server_url }}/${{ github.repository }}"
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          REPORTS_DIR: ${{ runner.temp }}/reports
+          JOBS_JSON: ${{ runner.temp }}/jobs.json
+        run: |
+          COMMENT_FILE="${{ runner.temp }}/comment.md"
+          PR_NUM_FILE="${{ runner.temp }}/pr_number.txt"
+
+          python3 ./ci/format_report.py \
+            --reports-dir "$REPORTS_DIR" \
+            --output "$COMMENT_FILE" \
+            --pr-number-output "$PR_NUM_FILE" \
+            --head-sha "$HEAD_SHA" \
+            --workflow-conclusion "$WORKFLOW_CONCLUSION" \
+            --run-url "$RUN_URL" \
+            --repo-url "$REPO_URL" \
+            --jobs-json "$JOBS_JSON"
+
+          # Resolve the target PR safely:
+          # 1. Prefer workflow_run.pull_requests[0].number when populated (same-repo PRs).
+          # 2. For fork PRs where pull_requests is empty, use the PR number from the artifact
+          #    after verifying its head repository and branch match GitHub's workflow_run metadata.
+          if [ -n "$WORKFLOW_PR_NUMBER" ]; then
+            PR_NUMBER="$WORKFLOW_PR_NUMBER"
+          elif [ -s "$PR_NUM_FILE" ]; then
+            PR_NUMBER=$(tr -d '[:space:]' < "$PR_NUM_FILE")
+            if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid PR number: $PR_NUMBER" >&2
+              exit 1
+            fi
+            PR_META=$(gh api "/repos/${REPO}/pulls/${PR_NUMBER}" \
+              --jq '[.head.repo.full_name // "", .head.ref // ""] | @tsv')
+            IFS=$'\t' read -r PR_HEAD_REPO PR_HEAD_BRANCH <<< "$PR_META"
+            if [ -z "$HEAD_REPO" ] || [ "$PR_HEAD_REPO" != "$HEAD_REPO" ] || [ "$PR_HEAD_BRANCH" != "$HEAD_BRANCH" ]; then
+              echo "Refusing to comment on PR #${PR_NUMBER}: head ${PR_HEAD_REPO}:${PR_HEAD_BRANCH} does not match workflow run ${HEAD_REPO}:${HEAD_BRANCH}." >&2
+              exit 1
+            fi
+          else
+            echo "Could not determine PR number for workflow run." >&2
+            exit 1
+          fi
+
+          echo "Posting new comment on PR #${PR_NUMBER} for commit ${HEAD_SHA}."
+          jq -Rs '{body: .}' "$COMMENT_FILE" \
+            | gh api -X POST "/repos/${REPO}/issues/${PR_NUMBER}/comments" --input - >/dev/null

@@ -1,32 +1,54 @@
 name: 'Build OpenCL-CTS'
 description: 'Build OpenCL-CTS and its dependencies (headers, ICD loader)'
+inputs:
+  source-dir:
+    description: 'Path to OpenCL-CTS source directory'
+    required: true
+  build-dir:
+    description: 'Path to CMake build directory'
+    required: true
+  install-dir:
+    description: 'Path to CMake install prefix'
+    required: true
+  setup-deps:
+    description: 'Fetch and build shared dependencies (headers, Vulkan SDK, ICD loader, sccache)'
+    required: true
+  sccache-basedirs:
+    description: 'Colon-separated absolute base directories for sccache path normalization'
+    required: false
+    default: ''
 runs:
   using: "composite"
   steps:
     - name: Checkout OpenCL Headers
+      if: inputs.setup-deps == 'true'
       uses: actions/checkout@v7
       with:
         repository: KhronosGroup/OpenCL-Headers
         path: cl-headers
         fetch-depth: 1
     - name: Checkout SPIRV Headers
+      if: inputs.setup-deps == 'true'
       uses: actions/checkout@v7
       with:
         repository: KhronosGroup/SPIRV-Headers
         path: spv-headers
         fetch-depth: 1
     - name: Install Vulkan SDK
+      if: inputs.setup-deps == 'true'
       uses: humbletim/install-vulkan-sdk@main
       with:
         version: ${{ env.VULKAN_SDK_VERSION }}
         cache: true
     - name: Checkout OpenCL ICD Loader
+      if: inputs.setup-deps == 'true'
       uses: actions/checkout@v7
       with:
         repository: KhronosGroup/OpenCL-ICD-Loader
         path: OpenCL-ICD-Loader
         fetch-depth: 1
     - name: Build OpenCL ICD Loader
+      if: inputs.setup-deps == 'true'
       shell: bash
       run: |
         cmake -B OpenCL-ICD-Loader/build -S OpenCL-ICD-Loader -G Ninja \
@@ -35,7 +57,14 @@ runs:
           -DOPENCL_ICD_LOADER_HEADERS_DIR='${{ github.workspace }}/cl-headers'
         cmake --build OpenCL-ICD-Loader/build
         cmake --install OpenCL-ICD-Loader/build
+    - name: Configure sccache basedirs
+      if: inputs.setup-deps == 'true' && inputs.sccache-basedirs != ''
+      shell: bash
+      env:
+        BASEDIRS: ${{ inputs.sccache-basedirs }}
+      run: echo "SCCACHE_BASEDIRS=$BASEDIRS" >> "$GITHUB_ENV"
     - name: Setup ccache
+      if: inputs.setup-deps == 'true'
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         variant: sccache
@@ -43,12 +72,16 @@ runs:
         key: ubuntu-24.04-
     - name: Build OpenCL CTS
       shell: bash
+      env:
+        SOURCE_DIR: ${{ inputs.source-dir }}
+        BUILD_DIR: ${{ inputs.build-dir }}
+        INSTALL_DIR: ${{ inputs.install-dir }}
       run: |
-        cmake -B build -S . -G Ninja \
+        cmake -B "$BUILD_DIR" -S "$SOURCE_DIR" -G Ninja \
               -DCMAKE_C_COMPILER_LAUNCHER=sccache \
               -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
               -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX='${{ github.workspace }}/install' \
+              -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
               -DCL_INCLUDE_DIR='${{ github.workspace }}/cl-headers' \
               -DCL_LIB_DIR='${{ github.workspace }}/loader/lib' \
               -DSPIRV_INCLUDE_DIR='${{ github.workspace }}/spv-headers' \
@@ -56,5 +89,5 @@ runs:
               -DUSE_CL_EXPERIMENTAL=ON \
               -DGL_IS_SUPPORTED=OFF \
               -DVULKAN_IS_SUPPORTED=OFF
-        cmake --build build
-        cmake --install build
+        cmake --build "$BUILD_DIR"
+        cmake --install "$BUILD_DIR"
