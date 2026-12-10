@@ -42,6 +42,7 @@
     "test_basic": {
         "": {
             "arraycopy": "pass",
+            "astype": "pass",
             "async_copy_global_to_local": "pass",
             "async_copy_local_to_global": "pass",
             "async_strided_copy_global_to_local": "pass",
