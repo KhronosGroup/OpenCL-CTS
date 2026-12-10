@@ -421,22 +421,6 @@ REGISTER_TEST(unload_valid)
     return 0;
 }
 
-/* Test calling the function with invalid platform */
-/* Disabling temporarily, see GitHub #977
-REGISTER_TEST(unload_invalid)
-{
-    const long int err = clUnloadPlatformCompiler(nullptr);
-
-    if (CL_INVALID_PLATFORM != err)
-    {
-        log_error("Test failure: clUnloadPlatformCompiler() == %ld\n", err);
-        return 1;
-    }
-
-    return 0;
-}
-*/
-
 /* Test calling the function multiple times in a row */
 REGISTER_TEST(unload_repeated)
 {
