@@ -23,6 +23,7 @@
 
 #include "harness/mathHelpers.h"
 #include "harness/stringHelpers.h"
+#include "harness/rounding_mode.h"
 
 #include "test_base.h"
 
@@ -60,6 +61,25 @@ const char *mix_fn_code_pattern_v3_scalar =
 #define MAX_ERR 1e-3
 
 namespace {
+template <typename T> struct RoundingGuard
+{
+    RoundingMode old_mode = kRoundToNearestEven;
+    RoundingGuard([[maybe_unused]] RoundingMode new_mode)
+    {
+        if constexpr (std::is_same<T, float>::value)
+        {
+            old_mode = get_round();
+            set_round(new_mode, kfloat);
+        }
+    }
+    ~RoundingGuard()
+    {
+        if constexpr (std::is_same<T, float>::value)
+        {
+            set_round(old_mode, kfloat);
+        }
+    }
+};
 
 double mix_half_error(const double x, const double y, const double r,
                       const double o)
@@ -251,6 +271,17 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
 
     int num_elements = n_elems * (1 << (kTotalVecCount - 1));
 
+    RoundingMode deviceRound = kRoundToNearestEven;
+    if constexpr (std::is_same<T, float>::value)
+    {
+        const cl_device_fp_config fpConfig = get_default_rounding_mode(device);
+        if (fpConfig == 0)
+        {
+            test_fail("Failed to query device rounding mode\n");
+        }
+        deviceRound = (fpConfig == CL_FP_ROUND_TO_ZERO) ? kRoundTowardZero
+                                                        : kRoundToNearestEven;
+    }
 
     for (i = 0; i < 3; i++) input_ptr[i].resize(num_elements);
     output_ptr.resize(num_elements);
@@ -368,6 +399,8 @@ int test_mix_fn(cl_device_id device, cl_context context, cl_command_queue queue,
                                   sizeof(T) * num_elements, &output_ptr[0], 0,
                                   NULL, NULL);
         test_error(err, "Unable to read results");
+
+        RoundingGuard<T> guard(deviceRound);
 
         if (verify_mix(&input_ptr[0].front(), &input_ptr[1].front(),
                        &input_ptr[2].front(), &output_ptr.front(), n_elems,
