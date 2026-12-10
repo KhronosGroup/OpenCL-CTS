@@ -22,6 +22,7 @@
 
 #include <cerrno> // errno, error constants
 #include <climits> // PATH_MAX
+#include <cstdio> // snprintf, sprintf
 #include <cstdlib> // abort, _splitpath, _makepath
 #include <cstring> // strdup, strerror_r
 #include <sstream>
@@ -30,7 +31,6 @@
 
 #if defined(__ANDROID__)
 #include <android/api-level.h>
-#include "harness/mt19937.h"
 #endif
 
 #if !defined(_WIN32)
@@ -568,17 +568,35 @@ char* get_temp_filename()
 {
     char gFileName[256] = "";
     // Create a unique temporary file to allow parallel executed tests.
-#if (defined(__linux__) || defined(__APPLE__)) && (!defined(__ANDROID__))
-    sprintf(gFileName, "/tmp/tmpfile.XXXXXX");
-    int fd = mkstemp(gFileName);
-    if (fd == -1) return strdup(gFileName);
-    close(fd);
+#if defined(__linux__) || defined(__APPLE__)
+    const char* tmpdir = getenv("TMPDIR");
+    if (tmpdir == nullptr || tmpdir[0] == '\0')
+    {
+#if defined(__ANDROID__)
+        tmpdir = "/data/local/tmp";
+#else
+        tmpdir = "/tmp";
+#endif
+    }
+    int len =
+        snprintf(gFileName, sizeof(gFileName), "%s/tmpfile.XXXXXX", tmpdir);
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(gFileName))
+    {
+        gFileName[0] = '\0';
+    }
+    else
+    {
+        int fd = mkstemp(gFileName);
+        if (fd == -1)
+            gFileName[0] = '\0';
+        else
+            close(fd);
+    }
 #elif defined(_WIN32)
     UINT ret = GetTempFileName(".", "tmp", 0, gFileName);
     if (ret == 0) return strdup(gFileName);
 #else
-    MTdata d = init_genrand((cl_uint)time(NULL));
-    sprintf(gFileName, "tmpfile.%u", genrand_int32(d));
+#error "Unsupported platform"
 #endif
 
     char* fn = strdup(gFileName);
