@@ -458,7 +458,7 @@ int test_image_methods_multisample(cl_device_id device, cl_context context,
                     targets[itarget], common_formats[iformat].internal);
                 result |= test_image_format_methods(
                     device, context, queue, sizes[i].width, sizes[i].height,
-                    (targets[ntargets] == GL_TEXTURE_2D_MULTISAMPLE_ARRAY)
+                    (targets[itarget] == GL_TEXTURE_2D_MULTISAMPLE_ARRAY)
                         ? sizes[i].depth
                         : 1,
                     samples, targets[itarget], common_formats[iformat], seed);
