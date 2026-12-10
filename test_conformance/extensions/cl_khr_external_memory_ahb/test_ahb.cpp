@@ -14,6 +14,8 @@
 // limitations under the License.
 //
 
+#include <CL/cl_half.h>
+
 #include "harness/deviceInfo.h"
 #include "harness/compat.h"
 #include "harness/kernelHelpers.h"
@@ -1645,14 +1647,8 @@ REGISTER_TEST(enqueue_fill_image)
                 size_t origin[] = { 0, 0, 0 };
                 size_t region[] = { imageInfo.width, imageInfo.height, 1 };
 
-                auto verificationValue = static_cast<char *>(malloc(pixelSize));
-                if (!verificationValue)
-                {
-                    log_error(
-                        "Unable to malloc %zu bytes for verificationValue",
-                        pixelSize);
-                    return TEST_FAIL;
-                }
+                std::vector<char> verificationValue(pixelSize);
+                std::vector<std::vector<char>> verificationValueAlts;
 
                 err = clEnqueueAcquireExternalMemObjectsKHR(
                     queue, 1, &imported_image, 0, nullptr, nullptr);
@@ -1661,9 +1657,50 @@ REGISTER_TEST(enqueue_fill_image)
                 // Generate pixel color and fill image
                 switch (format.clImageFormat.image_channel_data_type)
                 {
-                    case CL_HALF_FLOAT:
-                        DetectFloatToHalfRoundingMode(
-                            queue); // Intentional drop-through
+                    case CL_HALF_FLOAT: {
+                        // OpenCL allows float-to-half image conversions to use
+                        // either round-to-nearest-even or round-to-zero, and
+                        // generated half subnormals may be flushed to zero.
+                        // clEnqueueFillImage is not required to match kernel
+                        // write_imagef rounding. Accept any valid converted
+                        // value as long as the filled image is consistent.
+                        auto pattern_decimal =
+                            static_cast<float>(genrand_real1(seed));
+                        cl_float fillColor[4] = { pattern_decimal,
+                                                  pattern_decimal,
+                                                  pattern_decimal,
+                                                  pattern_decimal };
+
+                        err = clEnqueueFillImage(queue, imported_image,
+                                                 fillColor, origin, region, 0,
+                                                 nullptr, nullptr);
+                        test_error(err, "Failed calling clEnqueueFillImage");
+
+                        const size_t channelCount =
+                            get_format_channel_count(&format.clImageFormat);
+                        verificationValueAlts.emplace_back(pixelSize);
+                        auto &rtzValue = verificationValueAlts.back();
+                        bool hasDenorm = false;
+                        for (size_t c = 0; c < channelCount; ++c)
+                        {
+                            const cl_half rte =
+                                cl_half_from_float(fillColor[c], CL_HALF_RTE);
+                            const cl_half rtz =
+                                cl_half_from_float(fillColor[c], CL_HALF_RTZ);
+                            memcpy(verificationValue.data()
+                                       + c * sizeof(cl_half),
+                                   &rte, sizeof(cl_half));
+                            memcpy(rtzValue.data() + c * sizeof(cl_half), &rtz,
+                                   sizeof(cl_half));
+                            hasDenorm = hasDenorm || is_half_denorm(rte)
+                                || is_half_denorm(rtz);
+                        }
+                        if (hasDenorm)
+                        {
+                            verificationValueAlts.emplace_back(pixelSize, 0);
+                        }
+                        break;
+                    }
                     case CL_UNORM_INT8: {
                         auto pattern_decimal =
                             static_cast<float>(genrand_real1(seed));
@@ -1678,7 +1715,7 @@ REGISTER_TEST(enqueue_fill_image)
                         test_error(err, "Failed calling clEnqueueFillImage");
 
                         pack_image_pixel(fillColor, &format.clImageFormat,
-                                         verificationValue);
+                                         verificationValue.data());
                         break;
                     }
                     case CL_UNSIGNED_INT16: {
@@ -1692,7 +1729,7 @@ REGISTER_TEST(enqueue_fill_image)
                         test_error(err, "Failed calling clEnqueueFillImage");
 
                         pack_image_pixel(fillColor, &format.clImageFormat,
-                                         verificationValue);
+                                         verificationValue.data());
                         break;
                     }
                     default:
@@ -1722,42 +1759,46 @@ REGISTER_TEST(enqueue_fill_image)
                 auto out_image_ptr = static_cast<char *>(hardware_buffer_data);
                 const size_t scanlineSize = imageInfo.width * pixelSize;
 
-
-                auto verificationLine =
-                    static_cast<char *>(malloc(pixelSize * scanlineSize));
-                if (!verificationLine)
+                const char *expectedPixel = verificationValue.data();
+                if (memcmp(out_image_ptr, expectedPixel, pixelSize) != 0)
                 {
-                    free(verificationValue);
-                    log_error("Unable to malloc %zu bytes for verificationLine",
-                              pixelSize * scanlineSize);
-                    return TEST_FAIL;
+                    for (const auto &alt : verificationValueAlts)
+                    {
+                        if (memcmp(out_image_ptr, alt.data(), pixelSize) == 0)
+                        {
+                            expectedPixel = alt.data();
+                            break;
+                        }
+                    }
                 }
-                char *index = verificationLine;
+
+                std::vector<char> verificationLine(scanlineSize);
+                char *index = verificationLine.data();
                 for (size_t x = 0; x < imageInfo.width; x++)
                 {
-                    memcpy(index, verificationValue, pixelSize);
+                    memcpy(index, expectedPixel, pixelSize);
                     index += pixelSize;
                 }
-
-                free(verificationValue);
 
                 // Count the number of bytes successfully matched
                 size_t total_matched = 0;
                 for (size_t line = 0; line < imageInfo.height; line++)
                 {
 
-                    if (memcmp(verificationLine, out_image_ptr, scanlineSize)
+                    if (memcmp(verificationLine.data(), out_image_ptr,
+                               scanlineSize)
                         != 0)
                     {
                         // Find the first differing pixel
                         const size_t pixel_size =
                             get_pixel_size(imageInfo.format);
                         size_t where = compare_scanlines(
-                            &imageInfo, verificationLine, out_image_ptr);
+                            &imageInfo, verificationLine.data(), out_image_ptr);
                         if (where < imageInfo.width)
                         {
                             print_first_pixel_difference_error(
-                                where, verificationLine + pixel_size * where,
+                                where,
+                                verificationLine.data() + pixel_size * where,
                                 out_image_ptr + pixel_size * where, &imageInfo,
                                 line, 1);
 
@@ -1768,10 +1809,8 @@ REGISTER_TEST(enqueue_fill_image)
                                 log_error("AHardwareBuffer_unlock failed with "
                                           "code %d\n",
                                           ahb_result);
-                                free(verificationLine);
                                 return TEST_FAIL;
                             }
-                            free(verificationLine);
                             return TEST_FAIL;
                         }
                     }
@@ -1785,11 +1824,8 @@ REGISTER_TEST(enqueue_fill_image)
                 {
                     log_error("AHardwareBuffer_unlock failed with code %d\n",
                               ahb_result);
-                    free(verificationLine);
                     return TEST_FAIL;
                 }
-
-                free(verificationLine);
 
                 if (total_matched == 0)
                 {
