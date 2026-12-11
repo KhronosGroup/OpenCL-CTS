@@ -493,7 +493,23 @@ REGISTER_TEST_VERSION(external_semaphores_reuse, Version(1, 2))
     // Obtain pointers to semaphore's API
     GET_PFN(device, clEnqueueSignalSemaphoresKHR);
     GET_PFN(device, clEnqueueWaitSemaphoresKHR);
-    GET_PFN(device, clReImportSemaphoreSyncFdKHR);
+
+    // clReImportSemaphoreSyncFdKHR is part of
+    // cl_khr_external_semaphore_sync_fd and is only used for sync fd handles.
+    clReImportSemaphoreSyncFdKHR_fn clReImportSemaphoreSyncFdKHR = nullptr;
+    if (is_extension_available(device, "cl_khr_external_semaphore_sync_fd"))
+    {
+        clReImportSemaphoreSyncFdKHR =
+            reinterpret_cast<clReImportSemaphoreSyncFdKHR_fn>(
+                clGetExtensionFunctionAddressForPlatform(
+                    getPlatformFromDevice(device),
+                    "clReImportSemaphoreSyncFdKHR"));
+        if (clReImportSemaphoreSyncFdKHR == nullptr)
+        {
+            test_fail("Failed to get function pointer for "
+                      "clReImportSemaphoreSyncFdKHR\n");
+        }
+    }
 
     std::vector<VulkanExternalSemaphoreHandleType>
         vkExternalSemaphoreHandleTypeList =
