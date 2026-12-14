@@ -1238,6 +1238,8 @@ void * CreateGLTexture2DMultisample( size_t width, size_t height, size_t samples
 
   *outTextureID = tex;
 
+  if (!allocateMem) return NULL;
+
   // Create an output buffer containing the expected results.
   unsigned int size = 0;
   if ( glType == GL_FLOAT_32_UNSIGNED_INT_24_8_REV )
@@ -1501,6 +1503,8 @@ void * CreateGLTexture2DArrayMultisample(size_t width, size_t height,
   }
 
   *outTextureID = tex;
+
+  if (!allocateMem) return NULL;
 
   // Create an output buffer containing the expected results.
   unsigned int size = 0;

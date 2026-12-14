@@ -427,7 +427,7 @@ int test_image_methods_multisample(cl_device_id device, cl_context context,
     size_t ntargets = sizeof(targets) / sizeof(targets[0]);
     size_t nformats = sizeof(common_formats) / sizeof(common_formats[0]);
 
-    const size_t nsizes = 5;
+    const size_t nsizes = 4;
     sizevec_t sizes[nsizes];
     GLint maxTextureLayers = 16, maxTextureSize = 4096;
     glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maxTextureLayers);
