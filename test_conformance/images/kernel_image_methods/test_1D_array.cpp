@@ -97,10 +97,7 @@ int test_get_1Dimage_array_info_single(cl_context context,
     sprintf(programSrc, methodTestKernelPattern, image_access_qualifier,
             channelTypeConstantString, channelOrderConstantString);
 
-    //log_info("-----------------------------------\n%s\n", programSrc);
-    error = clFinish(queue);
-    if (error)
-        print_error(error, "clFinish failed.\n");
+    // log_info("-----------------------------------\n%s\n", programSrc);
     const char *ptr = programSrc;
     error = create_single_kernel_helper(context, &program, &kernel, 1, &ptr,
                                         "sample_kernel");
@@ -149,12 +146,6 @@ int test_get_1Dimage_array_info_single(cl_context context,
                                                                                               (int)outKernelData.expectedChannelOrder, (int)outKernelData.channelOrder );
         error = -1;
     }
-
-     if( clFinish(queue) != CL_SUCCESS )
-     {
-         log_error( "ERROR: CL Finished failed in %s \n", __FUNCTION__);
-         error = -1;
-     }
 
     return error;
 }

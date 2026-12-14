@@ -29,14 +29,6 @@ static cl_int cleanup_mapped_image(cl_command_queue queue, cl_mem image,
         return error;
     }
 
-    error = clFinish(queue);
-    if (error != CL_SUCCESS)
-    {
-        log_error("ERROR: clFinish() failed to return CL_SUCCESS: %s\n",
-                  IGetErrorString(error));
-        return error;
-    }
-
     return CL_SUCCESS;
 }
 
