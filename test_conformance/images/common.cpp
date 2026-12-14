@@ -313,8 +313,8 @@ int init_image(cl_command_queue queue, clMemWrapper &img,
 
         cl_int error;
         char *mapped = static_cast<char *>(clEnqueueMapImage(
-            queue, img, CL_TRUE, CL_MAP_WRITE, origin, region, &mappedRow,
-            &mappedSlice, 0, nullptr, nullptr, &error));
+            queue, img, CL_TRUE, CL_MAP_WRITE_INVALIDATE_REGION, origin, region,
+            &mappedRow, &mappedSlice, 0, nullptr, nullptr, &error));
         if (error != CL_SUCCESS || !mapped)
         {
             log_error("ERROR: Unable to map image for writing: %s\n",
