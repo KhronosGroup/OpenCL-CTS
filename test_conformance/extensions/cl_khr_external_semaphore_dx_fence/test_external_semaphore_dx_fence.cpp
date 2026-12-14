@@ -202,12 +202,13 @@ struct MultipleWaitSignal final : DXFenceTestBase
             clReleaseSemaphoreKHR(semaphore_2);
             semaphore_2 = nullptr;
         }
-        DXFenceTestBase::~DXFenceTestBase();
     };
 
     int SetUp() override
     {
-        DXFenceTestBase::SetUp();
+        int status = DXFenceTestBase::SetUp();
+        if (status != TEST_PASS) return status;
+
         fence_wrapper_2 = new DirectX12FenceWrapper(dx_wrapper.getDXDevice());
         semaphore_2 = createSemaphoreFromFence(fence_wrapper_2->get());
         test_assert_error(!!semaphore_2, "Could not create semaphore");
