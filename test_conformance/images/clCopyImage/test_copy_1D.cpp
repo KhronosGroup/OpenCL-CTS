@@ -20,32 +20,34 @@ int test_copy_image_size_1D(cl_context context, cl_command_queue queue,
                             image_descriptor *dstImageInfo, MTdata d,
                             const image_test_context_t &ctx)
 {
-  size_t sourcePos[ 3 ], destPos[ 3 ], regionSize[ 3 ];
-  int ret = 0, retCode;
-  size_t src_lod = 0, src_width_lod = srcImageInfo->width, src_row_pitch_lod;
-  size_t dst_lod = 0, dst_width_lod = srcImageInfo->width, dst_row_pitch_lod;
-  size_t width_lod = srcImageInfo->width;
-  size_t max_mip_level = 0;
+    size_t sourcePos[4] = { 0 }, destPos[4] = { 0 }, regionSize[3];
+    int ret = 0, retCode;
+    size_t src_lod = 0, src_width_lod = srcImageInfo->width, src_row_pitch_lod;
+    size_t dst_lod = 0, dst_width_lod = srcImageInfo->width, dst_row_pitch_lod;
+    size_t width_lod = srcImageInfo->width;
+    size_t max_mip_level = 0;
 
-  if (ctx.testMipmaps)
-  {
-      max_mip_level = srcImageInfo->num_mip_levels;
-      // Work at a random mip level
-      src_lod =
-          (size_t)random_in_range(0, max_mip_level ? max_mip_level - 1 : 0, d);
-      dst_lod =
-          (size_t)random_in_range(0, max_mip_level ? max_mip_level - 1 : 0, d);
-      src_width_lod = (srcImageInfo->width >> src_lod)
-          ? (srcImageInfo->width >> src_lod)
-          : 1;
-      dst_width_lod = (dstImageInfo->width >> dst_lod)
-          ? (dstImageInfo->width >> dst_lod)
-          : 1;
-      width_lod =
-          (src_width_lod > dst_width_lod) ? dst_width_lod : src_width_lod;
-      src_row_pitch_lod = src_width_lod * get_pixel_size(srcImageInfo->format);
-      dst_row_pitch_lod = dst_width_lod * get_pixel_size(dstImageInfo->format);
-  }
+    if (ctx.testMipmaps)
+    {
+        max_mip_level = srcImageInfo->num_mip_levels;
+        // Work at a random mip level
+        src_lod = (size_t)random_in_range(
+            0, max_mip_level ? max_mip_level - 1 : 0, d);
+        dst_lod = (size_t)random_in_range(
+            0, max_mip_level ? max_mip_level - 1 : 0, d);
+        src_width_lod = (srcImageInfo->width >> src_lod)
+            ? (srcImageInfo->width >> src_lod)
+            : 1;
+        dst_width_lod = (dstImageInfo->width >> dst_lod)
+            ? (dstImageInfo->width >> dst_lod)
+            : 1;
+        width_lod =
+            (src_width_lod > dst_width_lod) ? dst_width_lod : src_width_lod;
+        src_row_pitch_lod =
+            src_width_lod * get_pixel_size(srcImageInfo->format);
+        dst_row_pitch_lod =
+            dst_width_lod * get_pixel_size(dstImageInfo->format);
+    }
 
     // First, try just a full covering region
     sourcePos[ 0 ] = sourcePos[ 1 ] = sourcePos[ 2 ] = 0;

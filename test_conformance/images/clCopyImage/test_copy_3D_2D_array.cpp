@@ -47,7 +47,7 @@ int test_copy_image_size_3D_2D_array(cl_context context, cl_command_queue queue,
                                      image_descriptor *dstImageInfo, MTdata d,
                                      const image_test_context_t &ctx)
 {
-    size_t sourcePos[ 4 ], destPos[ 4 ], regionSize[ 3 ];
+    size_t sourcePos[4] = { 0 }, destPos[4] = { 0 }, regionSize[3];
     int ret = 0, retCode;
 
     image_descriptor *threeImage, *twoImage;
