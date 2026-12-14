@@ -62,7 +62,7 @@ cl_int Test(cl_uint job_id, cl_uint thread_id, void *data)
     fptr func = job->f->func;
     const char *fname = job->f->name;
     bool relaxedMode = job->relaxedMode;
-    float ulps = getAllowedUlpError(job->f, kfloat, relaxedMode);
+    const float base_ulps = getAllowedUlpError(job->f, kfloat, relaxedMode);
     if (relaxedMode)
     {
         func = job->f->rfunc;
@@ -233,10 +233,20 @@ cl_int Test(cl_uint job_id, cl_uint thread_id, void *data)
             {
                 float test = ((float *)q)[j];
                 double correct = func.f_f(s[j]);
+
+                // fast-relaxed implies finite-only
+                if (relaxedMode)
+                {
+                    if (IsFloatInfinity(correct) || IsFloatNaN(correct)
+                        || IsFloatInfinity(s[j]) || IsFloatNaN(s[j]))
+                        continue;
+                }
+
                 float err = Ulp_Error(test, correct);
                 float abs_error = Abs_Error(test, correct);
                 int fail = 0;
                 int use_abs_error = 0;
+                float ulps = base_ulps;
 
                 // it is possible for the output to not match the reference
                 // result but for Ulp_Error to be zero, for example -1.#QNAN
@@ -304,15 +314,6 @@ cl_int Test(cl_uint job_id, cl_uint thread_id, void *data)
                                                : job->f->float_ulps;
                             fail = !(fabsf(err) <= ulps);
                         }
-                    }
-
-
-                    // fast-relaxed implies finite-only
-                    if (IsFloatInfinity(correct) || IsFloatNaN(correct)
-                        || IsFloatInfinity(s[j]) || IsFloatNaN(s[j]))
-                    {
-                        fail = 0;
-                        err = 0;
                     }
                 }
                 else
