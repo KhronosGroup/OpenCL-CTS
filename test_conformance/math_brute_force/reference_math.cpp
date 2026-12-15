@@ -5686,7 +5686,7 @@ double reference_ldexp(double value, int exponent)
 
 long double reference_ldexpl(long double x, int n) { return ldexpl(x, n); }
 
-long double reference_coshl(long double x) { return coshl(x); }
+long double reference_coshl(long double x) { return reference_fabsl(coshl(x)); }
 
 double reference_ceil(double x) { return ceilf((float)x); }
 
@@ -6038,7 +6038,7 @@ double reference_relaxed_asin(double x) { return reference_asin(x); }
 
 double reference_fabs(double x) { return fabs(x); }
 
-double reference_cosh(double x) { return cosh(x); }
+double reference_cosh(double x) { return reference_fabs(cosh(x)); }
 
 long double reference_sqrtl(long double x)
 {
