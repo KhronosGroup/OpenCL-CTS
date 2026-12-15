@@ -17,6 +17,100 @@
 #include "test_common.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <map>
+#include <mutex>
+#include <string>
+#include <utility>
+
+namespace {
+
+using ProgramMap = std::map<std::string, clProgramWrapper>;
+
+struct ContextCache
+{
+    size_t refCount = 0;
+    ProgramMap programs;
+};
+
+std::mutex g_kernel_cache_mutex;
+std::map<cl_context, ContextCache> g_kernel_caches;
+
+} // namespace
+
+KernelCache::KernelCache(cl_context ctx): context(ctx)
+{
+    std::lock_guard<std::mutex> lock(g_kernel_cache_mutex);
+    g_kernel_caches[context].refCount++;
+}
+
+KernelCache::~KernelCache()
+{
+    ProgramMap toRelease;
+    {
+        std::lock_guard<std::mutex> lock(g_kernel_cache_mutex);
+        auto it = g_kernel_caches.find(context);
+        if (it != g_kernel_caches.end() && --it->second.refCount == 0)
+        {
+            toRelease = std::move(it->second.programs);
+            g_kernel_caches.erase(it);
+        }
+    }
+}
+
+cl_int get_or_create_cached_kernel(cl_context context, const char *source,
+                                   const char *kernelName,
+                                   clProgramWrapper &outProgram,
+                                   clKernelWrapper &outKernel)
+{
+    std::string key(source);
+    bool hasCache = false;
+    clProgramWrapper cachedProgram;
+    {
+        std::lock_guard<std::mutex> lock(g_kernel_cache_mutex);
+        auto ctxIt = g_kernel_caches.find(context);
+        if (ctxIt != g_kernel_caches.end())
+        {
+            hasCache = true;
+            auto it = ctxIt->second.programs.find(key);
+            if (it != ctxIt->second.programs.end())
+            {
+                cachedProgram = it->second;
+            }
+        }
+    }
+
+    if (cachedProgram != nullptr)
+    {
+        cl_int err = CL_SUCCESS;
+        clKernelWrapper kernel =
+            clCreateKernel(cachedProgram, kernelName, &err);
+        test_error(err, "Unable to create kernel");
+        outProgram = std::move(cachedProgram);
+        outKernel = std::move(kernel);
+        return CL_SUCCESS;
+    }
+
+    const char *srcPtr = source;
+    clProgramWrapper program;
+    clKernelWrapper kernel;
+    cl_int err = create_single_kernel_helper(context, &program, &kernel, 1,
+                                             &srcPtr, kernelName);
+    if (err != CL_SUCCESS) return err;
+
+    if (hasCache)
+    {
+        std::lock_guard<std::mutex> lock(g_kernel_cache_mutex);
+        auto ctxIt = g_kernel_caches.find(context);
+        if (ctxIt != g_kernel_caches.end())
+        {
+            ctxIt->second.programs.try_emplace(std::move(key), program);
+        }
+    }
+    outProgram = std::move(program);
+    outKernel = std::move(kernel);
+    return CL_SUCCESS;
+}
 
 cl_sampler create_sampler(cl_context context, image_sampler_data *sdata, bool test_mipmaps, cl_int *error) {
     cl_sampler sampler = nullptr;

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../common.h"
+#include "test_common.h"
 #include "../harness/compat.h"
 #include "../harness/fpcontrol.h"
 
@@ -244,6 +245,7 @@ static int runTest(cl_device_id device, cl_context context,
 {
     CHECK_TEST_CONFIGS_INDEX(args, test_configs);
     auto &test = test_configs[(uintptr_t)args];
+    KernelCache kernelCache(context);
     return doTest(device, context, queue, test.imageType, test.channel_type,
                   ctx);
 }
@@ -300,6 +302,7 @@ REGISTER_TEST_VERSION(image_from_buffer_read_positive, Version(3, 0))
 
 REGISTER_TEST_VERSION(cl_ext_image_raw10_raw12, Version(1, 2))
 {
+    KernelCache kernelCache(context);
     return ext_image_raw10_raw12(device, context, queue, ctx);
 }
 
