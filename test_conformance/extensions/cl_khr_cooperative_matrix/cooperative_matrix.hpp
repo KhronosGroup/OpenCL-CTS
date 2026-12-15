@@ -34,55 +34,6 @@
 
 #include "halffp.hpp"
 
-////////////////////////////////>8////////////////////////////////
-// TODO: drop these when OpenCL-Headers supports the extension.
-#define CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR 0x1078
-#define CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR 0x1079
-#define CL_DEVICE_COOPERATIVE_MATRIX_POINTER_ALIGNMENT_KHR 0x107A
-#define CL_DEVICE_COOPERATIVE_MATRIX_STRIDE_MULTIPLE_KHR 0x107B
-
-typedef cl_uint cl_device_cooperative_matrix_info_khr;
-typedef cl_uint cl_device_cooperative_matrix_component_type_khr;
-
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP16_KHR 0
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP32_KHR 1
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP64_KHR 2
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT8_KHR 3
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT16_KHR 4
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT32_KHR 5
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT64_KHR 6
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_UINT8_KHR 7
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_UINT16_KHR 8
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_UINT32_KHR 9
-#define CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_UINT64_KHR 10
-
-typedef struct _cl_device_cooperative_matrix_variant_khr_st
-{
-    cl_uint m_size;
-    cl_uint n_size;
-    cl_uint k_size;
-    cl_device_cooperative_matrix_component_type_khr a_type;
-    cl_device_cooperative_matrix_component_type_khr b_type;
-    cl_device_cooperative_matrix_component_type_khr c_type;
-    cl_device_cooperative_matrix_component_type_khr result_type;
-    cl_bool saturating_accumulation;
-} cl_device_cooperative_matrix_variant_khr;
-
-// clang-format off
-typedef cl_int CL_API_CALL clGetDeviceCooperativeMatrixInfoKHR_t(
-    cl_device_id device,
-    cl_device_cooperative_matrix_info_khr param_name,
-    size_t input_value_size,
-    const void* input_value,
-    size_t param_value_size,
-    void* param_value,
-    size_t* param_value_size_ret);
-// clang-format on
-
-typedef clGetDeviceCooperativeMatrixInfoKHR_t
-    *clGetDeviceCooperativeMatrixInfoKHR_fn;
-////////////////////////////////>8////////////////////////////////
-
 struct FloatBounds
 {
     double min;
