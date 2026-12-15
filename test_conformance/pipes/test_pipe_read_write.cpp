@@ -27,6 +27,7 @@
 
 #include "kernels.h"
 #include "harness/errorHelpers.h"
+#include "harness/featureHelpers.h"
 #include "harness/typeWrappers.h"
 #include "harness/conversions.h"
 
@@ -227,6 +228,19 @@ void createKernelSourceConvenience(std::stringstream &stream, char *type)
         }
         )";
     // clang-format on
+}
+
+// Sub-group pipe built-ins require cl_khr_subgroups, or OpenCL C 3.0 with
+// the __opencl_c_subgroups and __opencl_c_pipes features.
+inline bool device_supports_subgroup_pipes(cl_device_id device)
+{
+    if (is_extension_available(device, "cl_khr_subgroups")) return true;
+
+    // All features are reported as unsupported for devices older than 3.0.
+    OpenCLCFeatures features;
+    get_device_cl_c_features(device, features);
+    return features.supports__opencl_c_subgroups
+        && features.supports__opencl_c_pipes;
 }
 
 // verify functions
@@ -1470,11 +1484,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_int)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_int(device, context, queue, num_elements, args);
 }
@@ -1485,11 +1499,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_uint)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_uint(device, context, queue, num_elements, args);
 }
@@ -1500,11 +1514,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_short)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_short(device, context, queue, num_elements,
                                      args);
@@ -1516,11 +1530,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_ushort)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_ushort(device, context, queue, num_elements,
                                       args);
@@ -1532,11 +1546,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_char)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_char(device, context, queue, num_elements, args);
 }
@@ -1547,11 +1561,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_uchar)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_uchar(device, context, queue, num_elements,
                                      args);
@@ -1563,11 +1577,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_float)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_float(device, context, queue, num_elements,
                                      args);
@@ -1579,11 +1593,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_half)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_half(device, context, queue, num_elements, args);
 }
@@ -1594,11 +1608,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_long)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_long(device, context, queue, num_elements, args);
 }
@@ -1609,11 +1623,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_ulong)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_ulong(device, context, queue, num_elements,
                                      args);
@@ -1625,11 +1639,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_double)
     useWorkgroupReserve = 0;
     useConvenienceBuiltIn = 0;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     return test_pipe_readwrite_double(device, context, queue, num_elements,
                                       args);
@@ -1637,11 +1651,11 @@ REGISTER_TEST(pipe_subgroup_readwrite_double)
 
 REGISTER_TEST(pipe_subgroup_readwrite_struct)
 {
-    if (!is_extension_available(device, "cl_khr_subgroups"))
+    if (!device_supports_subgroup_pipes(device))
     {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
+        log_info("Sub-group pipe functions are not supported on this device. "
+                 "Skipping test.\n");
+        return TEST_SKIPPED_ITSELF;
     }
     const char *kernelNames[] = {"test_pipe_subgroup_write_struct","test_pipe_subgroup_read_struct"};
     return test_pipe_readwrite_struct_generic(
