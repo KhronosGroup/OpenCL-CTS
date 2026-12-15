@@ -158,8 +158,8 @@ int test_read_image_set_3D(cl_device_id device, cl_context context,
             readFormat, ctx.testMipmaps ? ",lod" : " ");
 
     ptr = programSrc;
-    error = create_single_kernel_helper(context, &program, &kernel, 1, &ptr,
-                                        "sample_kernel");
+    error = get_or_create_cached_kernel(context, ptr, "sample_kernel", &program,
+                                        &kernel);
     test_error( error, "Unable to create testing kernel" );
 
     // Run tests

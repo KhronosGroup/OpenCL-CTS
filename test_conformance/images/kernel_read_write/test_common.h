@@ -14,6 +14,9 @@
 // limitations under the License.
 //
 
+#ifndef IMAGES_KERNEL_READ_WRITE_TEST_COMMON_H
+#define IMAGES_KERNEL_READ_WRITE_TEST_COMMON_H
+
 #include "../testBase.h"
 
 #define ABS_ERROR(result, expected) (fabs(expected - result))
@@ -223,6 +226,30 @@ int determine_validation_error_offset(
 }
 
 
+// Scope guard enabling per-context program caching for
+// get_or_create_cached_kernel(). Reference-counted per context so nested
+// guards on the same context are safe; cached programs are released when the
+// last guard for the context is destroyed.
+struct KernelCache
+{
+    explicit KernelCache(cl_context context);
+    ~KernelCache();
+
+    KernelCache(const KernelCache &) = delete;
+    KernelCache &operator=(const KernelCache &) = delete;
+
+private:
+    cl_context context;
+};
+
+extern cl_int get_or_create_cached_kernel(cl_context context,
+                                          const char *source,
+                                          const char *kernelName,
+                                          cl_program *outProgram,
+                                          cl_kernel *outKernel);
+
 extern int filter_rounding_errors(int forceCorrectlyRoundedWrites,
                                   image_descriptor *imageInfo, float *errors);
 extern void filter_undefined_bits(image_descriptor *imageInfo, char *resultPtr);
+
+#endif // IMAGES_KERNEL_READ_WRITE_TEST_COMMON_H

@@ -132,12 +132,8 @@ int test_read_image_set_1D(cl_device_id device, cl_context context,
 
     ptr = programSrc;
 
-    error = create_single_kernel_helper(context, &program, &kernel, 1, &ptr,
-                                        "sample_kernel");
-    if(error)
-    {
-        exit(1);
-    }
+    error = get_or_create_cached_kernel(context, ptr, "sample_kernel", &program,
+                                        &kernel);
     test_error( error, "Unable to create testing kernel" );
 
 
