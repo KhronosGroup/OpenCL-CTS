@@ -201,8 +201,10 @@ REGISTER_TEST(imagedim_pow2)
         {
             size_t img_width = (1 << j2);
 
-            total_errors += test_imagedim_common(
-                context, queue, kernel, nullptr, img_width, img_height);
+            total_errors |=
+                (test_imagedim_common(context, queue, kernel, nullptr,
+                                      img_width, img_height)
+                 != 0);
         }
     }
 
@@ -284,9 +286,10 @@ REGISTER_TEST(imagedim_non_pow2)
                     default: break;
                 }
 
-                total_errors += test_imagedim_common(
-                    context, queue, kernel, local_threads, effective_img_width,
-                    effective_img_height);
+                total_errors |= (test_imagedim_common(
+                                     context, queue, kernel, local_threads,
+                                     effective_img_width, effective_img_height)
+                                 != 0);
             }
         }
     }

@@ -390,8 +390,9 @@ REGISTER_TEST(parameter_types)
     if (gHasLong)
     {
         log_info("Testing long types...\n");
-        total_errors +=
-            test_parameter_types_long(device, context, queue, num_elements);
+        total_errors |=
+            (test_parameter_types_long(device, context, queue, num_elements)
+             != 0);
     }
     else
     {

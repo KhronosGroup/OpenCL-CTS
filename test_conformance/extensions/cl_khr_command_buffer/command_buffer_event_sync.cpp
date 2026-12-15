@@ -16,6 +16,7 @@
 
 #include "basic_command_buffer.h"
 
+#include <atomic>
 #include <vector>
 #include <thread>
 #include <chrono>
@@ -41,7 +42,7 @@ void CL_CALLBACK combuf_event_callback_function(cl_event event,
                                                 cl_int commandStatus,
                                                 void *userData)
 {
-    bool *pdata = static_cast<bool *>(userData);
+    auto *pdata = static_cast<std::atomic<bool> *>(userData);
     log_info("\tEvent callback of clEnqueueCommandBufferKHR triggered\n");
     *pdata = true;
 }
@@ -394,7 +395,7 @@ struct CommandBufferEventSync : public BasicCommandBufferTest
             0, nullptr, command_buffer, wait_count, event_ptrs[0], &test_event);
         test_error(error, "clEnqueueCommandBufferKHR failed");
 
-        bool confirmation = false;
+        std::atomic<bool> confirmation{ false };
         error =
             clSetEventCallback(test_event, CL_COMPLETE,
                                combuf_event_callback_function, &confirmation);
@@ -746,7 +747,7 @@ struct CommandBufferEventSync : public BasicCommandBufferTest
                                       wait_count + 1, wait_list, event_ptrs[1]);
         test_error(error, "clEnqueueCommandBufferKHR failed");
 
-        bool confirmation = false;
+        std::atomic<bool> confirmation{ false };
         error =
             clSetEventCallback(user_event, CL_COMPLETE,
                                combuf_event_callback_function, &confirmation);

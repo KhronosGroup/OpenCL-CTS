@@ -23,4 +23,10 @@
 #include "harness/typeWrappers.h"
 #include "harness/rounding_mode.h"
 
+// Optional subsets selected on the command line for the async copy, prefetch
+// and async strided copy tests. An empty vector means "test all values".
+extern std::vector<ExplicitType> gVecType;
+extern std::vector<unsigned int> gVecSizes;
+extern std::vector<unsigned int> gStrides;
+
 #endif // _testBase_h

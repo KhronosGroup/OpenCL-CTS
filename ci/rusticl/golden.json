@@ -11,9 +11,23 @@
     },
     "test_basic": {
         "": {
+            "async_copy_global_to_local": "pass",
+            "async_copy_local_to_global": "pass",
+            "async_strided_copy_global_to_local": "pass",
+            "async_strided_copy_local_to_global": "pass",
             "enqueued_local_size_non_uniform": "skip",
             "enqueued_local_size_non_uniform_only": "skip",
-            "enqueued_local_size_uniform": "pass"
+            "enqueued_local_size_uniform": "pass",
+            "prefetch": "pass"
+        },
+        "float int v4": {
+            "async_copy_global_to_local": "pass",
+            "async_copy_local_to_global": "pass",
+            "prefetch": "pass"
+        },
+        "s3 uchar v2": {
+            "async_strided_copy_global_to_local": "pass",
+            "async_strided_copy_local_to_global": "pass"
         }
     },
     "test_bruteforce": {
