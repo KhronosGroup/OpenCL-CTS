@@ -99,8 +99,6 @@ struct BasicMutableCommandBufferTest : BasicCommandBufferTest
             }
         }
 
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
-
         bool mutable_support =
             !clGetDeviceInfo(
                 device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
@@ -128,6 +126,7 @@ struct BasicMutableCommandBufferTest : BasicCommandBufferTest
 
     clUpdateMutableCommandsKHR_fn clUpdateMutableCommandsKHR = nullptr;
     bool simultaneous_use_requested = false;
+    cl_mutable_dispatch_fields_khr mutable_capabilities = 0;
 
     const char* kernelString = "__kernel void empty() {}";
     const size_t global_work_size = 4 * 16;

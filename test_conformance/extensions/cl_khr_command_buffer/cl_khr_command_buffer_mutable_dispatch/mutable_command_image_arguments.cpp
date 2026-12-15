@@ -43,23 +43,17 @@ struct MutableDispatchImage1DArguments : public BasicMutableCommandBufferTest
 
     bool Skip() override
     {
-        cl_bool image_support;
+        if (BasicMutableCommandBufferTest::Skip()) return true;
 
+        cl_bool image_support;
         cl_int error =
             clGetDeviceInfo(device, CL_DEVICE_IMAGE_SUPPORT,
                             sizeof(image_support), &image_support, nullptr);
         test_error(error, "clGetDeviceInfo for CL_DEVICE_IMAGE_SUPPORT failed");
 
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
-
         bool mutable_support =
-            !clGetDeviceInfo(
-                device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                sizeof(mutable_capabilities), &mutable_capabilities, nullptr)
-            && mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR;
-
-        return (!mutable_support || !image_support)
-            || BasicMutableCommandBufferTest::Skip();
+            (mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR) != 0;
+        return !mutable_support || !image_support;
     }
 
     cl_int Run() override
@@ -231,23 +225,17 @@ struct MutableDispatchImage2DArguments : public BasicMutableCommandBufferTest
 
     bool Skip() override
     {
-        cl_bool image_support;
+        if (BasicMutableCommandBufferTest::Skip()) return true;
 
+        cl_bool image_support;
         cl_int error =
             clGetDeviceInfo(device, CL_DEVICE_IMAGE_SUPPORT,
                             sizeof(image_support), &image_support, nullptr);
         test_error(error, "clGetDeviceInfo for CL_DEVICE_IMAGE_SUPPORT failed");
 
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
-
         bool mutable_support =
-            !clGetDeviceInfo(
-                device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                sizeof(mutable_capabilities), &mutable_capabilities, nullptr)
-            && mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR;
-
-        return (!mutable_support || !image_support)
-            || BasicMutableCommandBufferTest::Skip();
+            (mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR) != 0;
+        return !mutable_support || !image_support;
     }
 
     cl_int Run() override

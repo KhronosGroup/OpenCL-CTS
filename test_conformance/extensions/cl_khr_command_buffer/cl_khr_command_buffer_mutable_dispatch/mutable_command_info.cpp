@@ -52,14 +52,14 @@ struct InfoDeviceQuery : public InfoMutableCommandBufferTest
 
     cl_int Run() override
     {
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
+        cl_mutable_dispatch_fields_khr queried_capabilities = 0;
 
         cl_int error = clGetDeviceInfo(
             device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-            sizeof(mutable_capabilities), &mutable_capabilities, nullptr);
+            sizeof(queried_capabilities), &queried_capabilities, nullptr);
         test_error(error, "clGetDeviceInfo failed");
 
-        if (!mutable_capabilities)
+        if (!queried_capabilities)
         {
             log_error("Device does not support update arguments to a "
                       "mutable-dispatch.");
@@ -119,8 +119,7 @@ struct PropertiesArray : public InfoMutableCommandBufferTest
     cl_int Run() override
     {
         cl_command_properties_khr props[] = {
-            CL_MUTABLE_DISPATCH_UPDATABLE_FIELDS_KHR,
-            CL_MUTABLE_DISPATCH_ARGUMENTS_KHR, 0
+            CL_MUTABLE_DISPATCH_UPDATABLE_FIELDS_KHR, mutable_capabilities, 0
         };
 
         cl_int error = clCommandNDRangeKernelKHR(

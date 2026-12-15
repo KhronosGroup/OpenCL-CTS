@@ -34,15 +34,7 @@ struct MutableDispatchDeferArguments : public BasicMutableCommandBufferTest
     bool Skip() override
     {
         if (BasicMutableCommandBufferTest::Skip()) return true;
-        cl_mutable_dispatch_fields_khr mutable_capabilities;
-        bool mutable_support =
-            !clGetDeviceInfo(
-                device, CL_DEVICE_MUTABLE_DISPATCH_CAPABILITIES_KHR,
-                sizeof(mutable_capabilities), &mutable_capabilities, nullptr)
-            && mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR;
-
-        // require mutable arguments capability
-        return !mutable_support;
+        return (mutable_capabilities & CL_MUTABLE_DISPATCH_ARGUMENTS_KHR) == 0;
     }
 
     cl_int SetUpKernel() override

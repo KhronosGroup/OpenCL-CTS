@@ -55,6 +55,7 @@ struct Params
     uint32_t numImage2DDescriptors;
 };
 
+#ifdef VULKAN_IS_SUPPORTED
 cl_device_id deviceId = NULL;
 size_t max_width = MAX_2D_IMAGE_WIDTH;
 size_t max_height = MAX_2D_IMAGE_HEIGHT;
@@ -168,7 +169,6 @@ bool memcmp_images(const void *a, const void *b, size_t size,
     }
 }
 
-#ifdef VULKAN_IS_SUPPORTED
 const cl_kernel getKernelType(VulkanFormat format, cl_kernel kernel_float,
                               cl_kernel kernel_signed,
                               cl_kernel kernel_unsigned)

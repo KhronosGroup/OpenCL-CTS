@@ -237,35 +237,66 @@ static int test_copy(cl_device_id deviceID, cl_context context,
 static int test_copy_all_types(cl_device_id deviceID, cl_context context,
                                cl_command_queue queue, const char *kernelCode)
 {
-    const std::vector<ExplicitType> vecType = { kChar,  kUChar, kShort, kUShort,
-                                                kInt,   kUInt,  kLong,  kULong,
-                                                kFloat, kHalf,  kDouble };
-    unsigned int vecSizes[] = { 1, 2, 3, 4, 8, 16, 0 };
-    unsigned int size, typeIndex;
+    std::vector<ExplicitType> vecType = { kChar,  kUChar, kShort, kUShort,
+                                          kInt,   kUInt,  kLong,  kULong,
+                                          kFloat, kHalf,  kDouble };
+    std::vector<unsigned int> vecSizes = { 1, 2, 3, 4, 8, 16 };
+
+    if (!gVecType.empty())
+    {
+        log_info("WARNING: Running subset of data types !\n");
+        vecType = gVecType;
+    }
+
+    if (!gVecSizes.empty())
+    {
+        log_info("WARNING: Running subset of vector sizes !\n");
+        vecSizes = gVecSizes;
+    }
 
     int errors = 0;
+    unsigned int typesRun = 0;
 
     bool fp16Support = is_extension_available(deviceID, "cl_khr_fp16");
     bool fp64Support = is_extension_available(deviceID, "cl_khr_fp64");
 
-    for (typeIndex = 0; typeIndex < vecType.size(); typeIndex++)
+    for (ExplicitType type : vecType)
     {
-        if (( vecType[ typeIndex ] == kLong || vecType[ typeIndex ] == kULong ) && !gHasLong )
-            continue;
-        else if (vecType[typeIndex] == kDouble && !fp64Support)
-            continue;
-        else if (vecType[typeIndex] == kHalf && !fp16Support)
-            continue;
-
-        for( size = 0; vecSizes[ size ] != 0; size++ )
+        if ((type == kLong || type == kULong) && !gHasLong)
         {
-            if (test_copy( deviceID, context, queue, kernelCode, vecType[typeIndex],vecSizes[size] )) {
+            log_info("Skipping %s: 64-bit integers are not supported\n",
+                     get_explicit_type_name(type));
+            continue;
+        }
+        else if (type == kDouble && !fp64Support)
+        {
+            log_info("Skipping %s: cl_khr_fp64 is not supported\n",
+                     get_explicit_type_name(type));
+            continue;
+        }
+        else if (type == kHalf && !fp16Support)
+        {
+            log_info("Skipping %s: cl_khr_fp16 is not supported\n",
+                     get_explicit_type_name(type));
+            continue;
+        }
+
+        typesRun++;
+        for (unsigned int vecSize : vecSizes)
+        {
+            if (test_copy(deviceID, context, queue, kernelCode, type, vecSize))
+            {
                 errors++;
             }
         }
     }
-    if (errors)
-        return -1;
+    if (errors) return -1;
+    if (typesRun == 0)
+    {
+        log_info("None of the selected data types are supported by the "
+                 "device\n");
+        return TEST_SKIPPED_ITSELF;
+    }
     return 0;
 }
 

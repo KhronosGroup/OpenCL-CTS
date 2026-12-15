@@ -39,6 +39,7 @@ runs:
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         variant: sccache
+        max-size: 500M
         key: ubuntu-24.04-
     - name: Build OpenCL CTS
       shell: bash
