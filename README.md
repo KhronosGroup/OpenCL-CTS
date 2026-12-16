@@ -217,3 +217,17 @@ Run tests targeting specific drivers:
 [run-test-rusticl: test_basic simple_add]
 [run-test-clvk: test_computeinfo]
 ```
+
+### How Results Are Reported
+
+For each triggered command, CI builds and runs the tests for both the PR and its
+base commit against each requested driver (caching the base results per PR to
+avoid rerunning the baseline on subsequent pushes) and compares the subtest
+results directly:
+
+- A bot posts a new PR comment for each run (referencing the PR HEAD and base
+  commit SHAs) with a per-platform summary of regressions, fixes, added tests,
+  and crashes (linking to each platform's execution logs) plus the full list of
+  executed tests collapsed inside a `<details>` section.
+- Test runs are indicative and keep the CI job green even when regressions,
+  failing new tests, or test crashes occur.
