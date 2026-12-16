@@ -3903,11 +3903,6 @@ long double reference_exp2l(long double z)
 
 long double reference_expm1l(long double x)
 {
-#if defined(_MSC_VER) && !defined(__INTEL_COMPILER)                            \
-    && !defined(__INTEL_LLVM_COMPILER)
-    // unimplemented
-    return x;
-#else
     if (reference_isnanl(x)) return x;
 
     if (x > 710) return INFINITY;
@@ -3919,7 +3914,6 @@ long double reference_expm1l(long double x)
     if (reference_isinfl(y)) y = INFINITY;
 
     return y;
-#endif
 }
 
 long double reference_fmaxl(long double x, long double y)
@@ -3991,11 +3985,7 @@ long double reference_log2l(long double x)
 
 long double reference_log1pl(long double x)
 {
-#if defined(_MSC_VER) && !defined(__INTEL_COMPILER)                            \
-    && !defined(__INTEL_LLVM_COMPILER)
-    // unimplemented
-    return x;
-#elif defined(__PPC__)
+#if defined(__PPC__)
     // log1pl on PPC inadvertantly returns NaN for very large values. Work
     // around this limitation by returning logl for large values.
     return ((x > (long double)(0x1.0p+1022)) ? logl(x) : log1pl(x));
