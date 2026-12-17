@@ -16,12 +16,15 @@
 #ifndef UTILITY_H
 #define UTILITY_H
 
+#include <memory>
+
 #include "harness/compat.h"
 #include "harness/rounding_mode.h"
 #include "harness/fpcontrol.h"
 #include "harness/mathHelpers.h"
 #include "harness/testHarness.h"
 #include "harness/ThreadPool.h"
+#include "harness/typeWrappers.h"
 #include "harness/conversions.h"
 #include "harness/parseParameters.h"
 #include "CL/cl_half.h"
@@ -43,21 +46,54 @@ extern int gWimpyReductionFactor;
 extern const char *sizeNames[VECTOR_SIZE_COUNT];
 extern const int sizeValues[VECTOR_SIZE_COUNT];
 
+struct MathResources
+{
+    void *in = nullptr;
+    void *in2 = nullptr;
+    void *in3 = nullptr;
+    void *out_ref = nullptr;
+    void *out[VECTOR_SIZE_COUNT] = {};
+    void *out_ref2 = nullptr;
+    void *out2[VECTOR_SIZE_COUNT] = {};
+    clMemWrapper inBuffer;
+    clMemWrapper inBuffer2;
+    clMemWrapper inBuffer3;
+    clMemWrapper outBuffer[VECTOR_SIZE_COUNT];
+    clMemWrapper outBuffer2[VECTOR_SIZE_COUNT];
+    clCommandQueueWrapper queue;
+
+    MathResources() = default;
+    ~MathResources();
+
+    MathResources(const MathResources &) = delete;
+    MathResources &operator=(const MathResources &) = delete;
+    MathResources(MathResources &&) = delete;
+    MathResources &operator=(MathResources &&) = delete;
+};
+
+extern thread_local MathResources *gThreadResources;
+
+#define gQueue (gThreadResources->queue)
+#define gIn (gThreadResources->in)
+#define gIn2 (gThreadResources->in2)
+#define gIn3 (gThreadResources->in3)
+#define gOut_Ref (gThreadResources->out_ref)
+#define gOut_Ref2 (gThreadResources->out_ref2)
+#define gOut (gThreadResources->out)
+#define gOut2 (gThreadResources->out2)
+#define gInBuffer (gThreadResources->inBuffer)
+#define gInBuffer2 (gThreadResources->inBuffer2)
+#define gInBuffer3 (gThreadResources->inBuffer3)
+#define gOutBuffer (gThreadResources->outBuffer)
+#define gOutBuffer2 (gThreadResources->outBuffer2)
+
+cl_int MathThreadPool_Do(TPFuncPtr func_ptr, cl_uint count, void *userInfo,
+                         MathResources *res);
+#define ThreadPool_Do(func, count, arg)                                        \
+    MathThreadPool_Do(func, count, arg, gThreadResources)
+
 extern cl_device_id gDevice;
 extern cl_context gContext;
-extern cl_command_queue gQueue;
-extern void *gIn;
-extern void *gIn2;
-extern void *gIn3;
-extern void *gOut_Ref;
-extern void *gOut_Ref2;
-extern void *gOut[VECTOR_SIZE_COUNT];
-extern void *gOut2[VECTOR_SIZE_COUNT];
-extern cl_mem gInBuffer;
-extern cl_mem gInBuffer2;
-extern cl_mem gInBuffer3;
-extern cl_mem gOutBuffer[VECTOR_SIZE_COUNT];
-extern cl_mem gOutBuffer2[VECTOR_SIZE_COUNT];
 extern int gSkipCorrectnessTesting;
 extern int gForceFTZ;
 extern int gFastRelaxedDerived;
@@ -99,6 +135,22 @@ extern bool gTestAll;
 float Abs_Error(float test, double reference);
 float Ulp_Error(float test, double reference);
 float Bruteforce_Ulp_Error_Double(double test, long double reference);
+
+struct ResourceGuard
+{
+    std::unique_ptr<MathResources> res;
+    MathResources *prev = nullptr;
+
+    ResourceGuard();
+    ~ResourceGuard();
+
+    explicit operator bool() const { return res != nullptr; }
+
+    ResourceGuard(const ResourceGuard &) = delete;
+    ResourceGuard &operator=(const ResourceGuard &) = delete;
+    ResourceGuard(ResourceGuard &&) = delete;
+    ResourceGuard &operator=(ResourceGuard &&) = delete;
+};
 
 // The spec is fairly clear that we may enforce a hard cutoff to prevent
 // premature flushing to zero.
