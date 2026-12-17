@@ -20,11 +20,16 @@
 #include "typeWrappers.h"
 #include "testHarness.h"
 #include "imageHelpers.h"
+#include <array>
+#include <vector>
+
+using copy_region_key_t = std::array<size_t, 11>;
 
 struct copy_image_buffers_t
 {
     clMemWrapper srcImage, dstImage;
     BufferOwningPtr<char> srcData, dstData;
+    std::vector<copy_region_key_t> testedRegions;
 };
 struct copy_image_env_t
 {
@@ -42,8 +47,9 @@ int test_copy_image_generic(copy_image_env_t &env,
                             image_descriptor *srcImageInfo,
                             image_descriptor *dstImageInfo,
                             copy_image_buffers_t &buffers,
-                            const size_t sourcePos[], const size_t destPos[],
-                            const size_t regionSize[]);
+                            const size_t (&sourcePos)[4],
+                            const size_t (&destPos)[4],
+                            const size_t (&regionSize)[3]);
 
 int test_image_type(cl_device_id device, cl_context context,
                     cl_command_queue queue,

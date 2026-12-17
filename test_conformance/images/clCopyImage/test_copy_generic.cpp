@@ -17,6 +17,7 @@
 #include <CL/cl.h>
 #include "../common.h"
 #include "test_copy_generic.h"
+#include <algorithm>
 
 static cl_int cleanup_mapped_image(cl_command_queue queue, cl_mem image,
                                    void *mapped)
@@ -38,6 +39,26 @@ static cl_int cleanup_mapped_image(cl_command_queue queue, cl_mem image,
     }
 
     return CL_SUCCESS;
+}
+
+static bool check_duplicate_copy_or_add(copy_image_buffers_t &buffers,
+                                        const size_t (&sourcePos)[4],
+                                        const size_t (&destPos)[4],
+                                        const size_t (&regionSize)[3])
+{
+    copy_region_key_t key = {
+        sourcePos[0],  sourcePos[1],  sourcePos[2],  sourcePos[3],
+        destPos[0],    destPos[1],    destPos[2],    destPos[3],
+        regionSize[0], regionSize[1], regionSize[2],
+    };
+    if (std::find(buffers.testedRegions.begin(), buffers.testedRegions.end(),
+                  key)
+        != buffers.testedRegions.end())
+    {
+        return true;
+    }
+    buffers.testedRegions.push_back(key);
+    return false;
 }
 
 int test_copy_init_images(copy_image_env_t &env, image_descriptor *srcImageInfo,
@@ -86,12 +107,18 @@ int test_copy_image_generic(copy_image_env_t &env,
                             image_descriptor *srcImageInfo,
                             image_descriptor *dstImageInfo,
                             copy_image_buffers_t &buffers,
-                            const size_t sourcePos[], const size_t destPos[],
-                            const size_t regionSize[])
+                            const size_t (&sourcePos)[4],
+                            const size_t (&destPos)[4],
+                            const size_t (&regionSize)[3])
 {
     int error;
 
     if (env.ctx.debugTrace) log_info(" ++ Entering inner test loop...\n");
+
+    if (check_duplicate_copy_or_add(buffers, sourcePos, destPos, regionSize))
+    {
+        return 0;
+    }
 
     memset(buffers.dstData, 0xff, buffers.dstData.getSize());
     error = init_image(env.queue, buffers.dstImage, dstImageInfo,
