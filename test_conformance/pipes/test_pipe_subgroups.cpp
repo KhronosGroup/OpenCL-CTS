@@ -25,11 +25,16 @@
 #include "harness/errorHelpers.h"
 #include "harness/typeWrappers.h"
 
+#include "common.h"
+
 #define TEST_INT_VALUE 100
 
-const char* pipe_subgroups_kernel_code = {
+const char *pipe_subgroups_kernel_code = {
+    "#ifdef cl_khr_subgroups\n"
     "#pragma OPENCL EXTENSION cl_khr_subgroups : enable\n"
-    "__kernel void test_pipe_subgroups_divergence_write(__global int *src, __write_only pipe int out_pipe, __global int *active_work_item_buffer)\n"
+    "#endif\n"
+    "__kernel void test_pipe_subgroups_divergence_write(__global int *src, "
+    "__write_only pipe int out_pipe, __global int *active_work_item_buffer)\n"
     "{\n"
     "    int gid = get_global_id(0);\n"
     "    reserve_id_t res_id; \n"
@@ -37,26 +42,31 @@ const char* pipe_subgroups_kernel_code = {
     "    if(get_sub_group_id() % 2 == 0)\n"
     "    {\n"
     "        active_work_item_buffer[gid] = 1;\n"
-    "        res_id = sub_group_reserve_write_pipe(out_pipe, get_sub_group_size());\n"
+    "        res_id = sub_group_reserve_write_pipe(out_pipe, "
+    "get_sub_group_size());\n"
     "        if(is_valid_reserve_id(res_id))\n"
     "        {\n"
-    "            write_pipe(out_pipe, res_id, get_sub_group_local_id(), &src[gid]);\n"
+    "            write_pipe(out_pipe, res_id, get_sub_group_local_id(), "
+    "&src[gid]);\n"
     "            sub_group_commit_write_pipe(out_pipe, res_id);\n"
     "        }\n"
     "    }\n"
     "}\n"
     "\n"
-    "__kernel void test_pipe_subgroups_divergence_read(__read_only pipe int in_pipe, __global int *dst)\n"
+    "__kernel void test_pipe_subgroups_divergence_read(__read_only pipe int "
+    "in_pipe, __global int *dst)\n"
     "{\n"
     "    int gid = get_global_id(0);\n"
     "    reserve_id_t res_id; \n"
     "\n"
     "    if(get_sub_group_id() % 2 == 0)\n"
     "    {\n"
-    "        res_id = sub_group_reserve_read_pipe(in_pipe, get_sub_group_size());\n"
+    "        res_id = sub_group_reserve_read_pipe(in_pipe, "
+    "get_sub_group_size());\n"
     "        if(is_valid_reserve_id(res_id))\n"
     "        {\n"
-    "            read_pipe(in_pipe, res_id, get_sub_group_local_id(), &dst[gid]);\n"
+    "            read_pipe(in_pipe, res_id, get_sub_group_local_id(), "
+    "&dst[gid]);\n"
     "            sub_group_commit_read_pipe(in_pipe, res_id);\n"
     "        }\n"
     "    }\n"
@@ -114,12 +124,8 @@ REGISTER_TEST(pipe_subgroups_divergence)
 
     global_work_size[0] = (cl_uint)num_elements;
 
-    if (!is_extension_available(device, "cl_khr_subgroups"))
-    {
-        log_info("cl_khr_subgroups is not supported on this platform. Skipping "
-                 "test.\n");
-        return CL_SUCCESS;
-    }
+    test_status status = check_subgroup_pipe_support(device);
+    if (status != TEST_PASS) return status;
 
     size = sizeof(int) * num_elements;
     inptr = (cl_int *)align_malloc(size, min_alignment);
@@ -166,24 +172,29 @@ REGISTER_TEST(pipe_subgroups_divergence)
     err = get_max_common_work_group_size( context, kernel[0], global_work_size[0], &local_work_size[0] );
     test_error_ret(err, " Unable to get work group size to use", -1);
 
-    cl_platform_id platform;
-    err = clGetDeviceInfo(device, CL_DEVICE_PLATFORM, sizeof(platform),
-                          &platform, NULL);
-    test_error_ret(err, " clGetDeviceInfo failed", -1);
+    clGetKernelSubGroupInfoKHR_fn get_kernel_sub_group_info =
+        &clGetKernelSubGroupInfo;
+    if (is_extension_available(device, "cl_khr_subgroups"))
+    {
+        cl_platform_id platform;
+        err = clGetDeviceInfo(device, CL_DEVICE_PLATFORM, sizeof(platform),
+                              &platform, NULL);
+        test_error_ret(err, " clGetDeviceInfo failed", -1);
 
-    clGetKernelSubGroupInfoKHR_fn clGetKernelSubGroupInfoKHR =
-        (clGetKernelSubGroupInfoKHR_fn)clGetExtensionFunctionAddressForPlatform(
-            platform, "clGetKernelSubGroupInfoKHR");
+        get_kernel_sub_group_info = (clGetKernelSubGroupInfoKHR_fn)
+            clGetExtensionFunctionAddressForPlatform(
+                platform, "clGetKernelSubGroupInfoKHR");
+    }
 
-    err = clGetKernelSubGroupInfoKHR(
-        kernel[0], device, CL_KERNEL_SUB_GROUP_COUNT_FOR_NDRANGE_KHR,
+    err = get_kernel_sub_group_info(
+        kernel[0], device, CL_KERNEL_SUB_GROUP_COUNT_FOR_NDRANGE,
         sizeof(local_work_size[0]), &local_work_size[0], sizeof(subgroup_count),
         &subgroup_count, NULL);
-    test_error_ret(err, " clGetKernelSubGroupInfoKHR failed", -1);
+    test_error_ret(err, " clGetKernelSubGroupInfo failed", -1);
     if(subgroup_count <= 1)
     {
         log_info("Only 1 subgroup per workgroup for the kernel. Hence no divergence among subgroups possible. Skipping test.\n");
-        return CL_SUCCESS;
+        return TEST_SKIPPED_ITSELF;
     }
 
     // Launch Producer kernel
