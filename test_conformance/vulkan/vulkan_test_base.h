@@ -124,6 +124,11 @@ int MakeAndRunTest(cl_device_id device, cl_context context,
         auto test_fixture =
             T(device, context, queue, /*nelems*/ numElementsToUse);
         status = test_fixture.Run();
+    } catch (const VulkanDeviceNotFound &)
+    {
+        log_info("No Vulkan physical device matches the OpenCL device\n");
+        log_info("TEST SKIPPED \n");
+        return TEST_SKIPPED_ITSELF;
     } catch (const std::runtime_error &e)
     {
         log_error("%s", e.what());

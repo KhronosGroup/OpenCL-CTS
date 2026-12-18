@@ -20,6 +20,7 @@
 #include "vulkan_wrapper_types.hpp"
 #include <vector>
 #include <ostream>
+#include <stdexcept>
 #include <string.h>
 #include <map>
 #include "../../../test_common/harness/testHarness.h"
@@ -29,6 +30,13 @@
 
 #define ROUND_UP(n, multiple)                                                  \
     (((n) + (multiple)-1) - ((((n) + (multiple)-1)) % (multiple)))
+
+// Thrown when no Vulkan physical device has the UUID of the OpenCL device.
+struct VulkanDeviceNotFound : public std::runtime_error
+{
+    VulkanDeviceNotFound(): std::runtime_error("failed to find a suitable GPU!")
+    {}
+};
 
 const VulkanInstance& getVulkanInstance(bool useValidationLayers = false);
 const VulkanPhysicalDevice&
