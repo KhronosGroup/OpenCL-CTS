@@ -118,14 +118,18 @@ REGISTER_TEST(negative_create_context_from_type)
         "property\" using a nullptr",
         TEST_FAIL);
 
-    ctx = clCreateContextFromType(props, CL_DEVICE_TYPE_DEFAULT, nullptr,
-                                  nullptr, &err);
-    test_object_failure_ret(
-        ctx, err, CL_INVALID_PLATFORM,
-        "clCreateContextFromType should return CL_INVALID_PLATFORM when: \"an "
-        "invalid platform object is used with the CL_CONTEXT_PLATFORM "
-        "property\" using a valid object that is NOT a platform",
-        TEST_FAIL);
+    for (auto invalid_platform : get_invalid_objects<cl_platform_id>(device))
+    {
+        props[1] = reinterpret_cast<cl_context_properties>(invalid_platform);
+        ctx = clCreateContextFromType(props, CL_DEVICE_TYPE_DEFAULT, nullptr,
+                                      nullptr, &err);
+        test_object_failure_ret(
+            ctx, err, CL_INVALID_PLATFORM,
+            "clCreateContextFromType should return CL_INVALID_PLATFORM when: "
+            "\"an invalid platform object is used with the CL_CONTEXT_PLATFORM "
+            "property\" using a valid object that is NOT a platform",
+            TEST_FAIL);
+    }
 
     props[1] = reinterpret_cast<cl_context_properties>(platform);
     props[2] = reinterpret_cast<cl_context_properties>("INVALID_PROPERTY");
