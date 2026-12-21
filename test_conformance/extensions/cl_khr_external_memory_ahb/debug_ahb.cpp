@@ -191,6 +191,7 @@ std::string ahardwareBufferFormatToString(AHardwareBuffer_Format format)
         case AHARDWAREBUFFER_FORMAT_R10G10B10A10_UNORM:
             result = "AHARDWAREBUFFER_FORMAT_R10G10B10A10_UNORM";
             break;
+        default: result = "Unknown format";
     }
     return result;
 }
