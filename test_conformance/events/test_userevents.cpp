@@ -135,8 +135,10 @@ REGISTER_TEST(userevents)
     cl_ulong p;
     err = clGetEventProfilingInfo(u1, CL_PROFILING_COMMAND_QUEUED, sizeof p, &p,
                                   0);
-    CL_EXIT_ERROR((err != CL_SUCCESS) ? CL_SUCCESS : -1,
-                  "clGetEventProfilingInfo returned wrong error.");
+    CL_EXIT_ERROR((err == CL_PROFILING_INFO_NOT_AVAILABLE) ? CL_SUCCESS : -1,
+                  "clGetEventProfilingInfo returned %s, expected "
+                  "CL_PROFILING_INFO_NOT_AVAILABLE",
+                  IGetErrorString(err));
 
     // Test semantics.
     cl_program program;
@@ -242,9 +244,13 @@ REGISTER_TEST(userevents)
                       "clSetUserEventStatus failed");
 
         log_info("Waiting for tasks to finish executing\n");
-        CL_EXIT_ERROR((clWaitForEvents(N, &e[0]) != CL_SUCCESS) ? CL_SUCCESS
-                                                                : -1,
-                      "clWaitForEvent succeeded when it should have failed");
+        err = clWaitForEvents(N, &e[0]);
+        CL_EXIT_ERROR((err == CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST)
+                          ? CL_SUCCESS
+                          : -1,
+                      "clWaitForEvents returned %s, expected "
+                      "CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST",
+                      IGetErrorString(err));
 
         log_info("Checking task status after setting user event status\n");
         for (cl_uint i = 0; i != N; ++i)
