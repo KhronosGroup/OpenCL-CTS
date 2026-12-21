@@ -51,12 +51,19 @@ cl_int cImage_check_mem_host_write_only<T>::Setup_Test_Environment()
     vv2 = TEST_VALUE;
     this->host_m_0.Init(all, vv2);
 
+    cl_mem_flags mem_access = CL_MEM_READ_WRITE;
+    if (this->m_cl_Image_desc.image_type == CL_MEM_OBJECT_IMAGE3D
+        && !is_extension_available(this->m_deviceID, "cl_khr_3d_image_writes"))
+    {
+        mem_access = CL_MEM_READ_ONLY;
+    }
+
     cl_int err = CL_SUCCESS;
-    this->m_Image_2 = clCreateImage(
-        this->m_context,
-        CL_MEM_READ_WRITE | CL_MEM_HOST_READ_ONLY | CL_MEM_COPY_HOST_PTR,
-        &(this->m_cl_image_format), &(this->m_cl_Image_desc),
-        this->host_m_2.pData, &err);
+    this->m_Image_2 =
+        clCreateImage(this->m_context,
+                      mem_access | CL_MEM_HOST_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+                      &(this->m_cl_image_format), &(this->m_cl_Image_desc),
+                      this->host_m_2.pData, &err);
     test_error(err, "clCreateImage error");
 
     return err;
