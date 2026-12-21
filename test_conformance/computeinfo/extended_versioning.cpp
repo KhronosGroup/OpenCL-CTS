@@ -119,8 +119,9 @@ static std::vector<char> get_device_string(cl_device_id device,
 static bool name_version_set_from_extension_string(char* const src,
                                                    name_version_set& dest)
 {
-    for (char* token = strtok(src, " "); nullptr != token;
-         token = strtok(nullptr, " "))
+    char* saveptr = nullptr;
+    for (char* token = strtok_r(src, " ", &saveptr); nullptr != token;
+         token = strtok_r(nullptr, " ", &saveptr))
     {
         if (CL_NAME_VERSION_MAX_NAME_SIZE_KHR <= strlen(token))
         {
@@ -148,8 +149,9 @@ static bool name_version_set_from_extension_string(char* const src,
 static bool name_version_set_from_built_in_kernel_string(char* const src,
                                                          name_version_set& dest)
 {
-    for (char* token = strtok(src, ";"); nullptr != token;
-         token = strtok(nullptr, ";"))
+    char* saveptr = nullptr;
+    for (char* token = strtok_r(src, ";", &saveptr); nullptr != token;
+         token = strtok_r(nullptr, ";", &saveptr))
     {
         if (CL_NAME_VERSION_MAX_NAME_SIZE_KHR <= strlen(token))
         {
