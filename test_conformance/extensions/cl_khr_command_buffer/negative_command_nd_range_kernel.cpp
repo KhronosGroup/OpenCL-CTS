@@ -180,11 +180,12 @@ struct CommandNDRangeKernelInvalidProperties : public BasicCommandBufferTest
 
     cl_int Run() override
     {
-        cl_command_properties_khr empty_properties =
-            ~cl_command_properties_khr(0);
+        cl_command_properties_khr invalid_properties[3] = {
+            ~cl_command_properties_khr(0), ~cl_command_properties_khr(0), 0
+        };
 
         cl_int error = clCommandNDRangeKernelKHR(
-            command_buffer, nullptr, &empty_properties, kernel, 1, nullptr,
+            command_buffer, nullptr, invalid_properties, kernel, 1, nullptr,
             &num_elements, nullptr, 0, nullptr, nullptr, nullptr);
 
         test_failure_error_ret(error, CL_INVALID_VALUE,
@@ -194,7 +195,7 @@ struct CommandNDRangeKernelInvalidProperties : public BasicCommandBufferTest
 
         cl_command_properties_khr props_invalid[3] = {
             CL_MUTABLE_DISPATCH_UPDATABLE_FIELDS_KHR,
-            CL_MEM_USE_CACHED_CPU_MEMORY_IMG, 1
+            CL_MEM_USE_CACHED_CPU_MEMORY_IMG, 0
         };
 
         error = clCommandNDRangeKernelKHR(
