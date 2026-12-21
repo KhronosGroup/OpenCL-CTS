@@ -24,6 +24,17 @@
 #include "checker_image_mem_host_no_access.hpp"
 #include "checker_image_mem_host_write_only.hpp"
 
+static cl_mem_flags adjust_3d_image_flags(cl_mem_object_type type,
+                                          cl_mem_flags flags,
+                                          bool supports_3d_image_writes)
+{
+    if (type == CL_MEM_OBJECT_IMAGE3D && !supports_3d_image_writes)
+    {
+        return (flags & ~CL_MEM_READ_WRITE) | CL_MEM_READ_ONLY;
+    }
+    return flags;
+}
+
 //======================================
 static cl_int test_mem_host_read_only_RW_Image(
     cl_device_id device, cl_context context, cl_command_queue queue,
@@ -47,7 +58,8 @@ static cl_int test_mem_host_read_only_RW_Image(
     checker.m_cl_Image_desc.num_mip_levels = 0;
     checker.m_cl_Image_desc.num_samples = 0;
 
-    checker.SetupImage();
+    err = checker.SetupImage();
+    test_error(err, __FUNCTION__);
     checker.Init_rect();
     err = checker.verify_RW_Image();
     test_error(err, __FUNCTION__);
@@ -77,7 +89,8 @@ static cl_int test_mem_host_read_only_RW_Image_Mapping(
     checker.m_cl_Image_desc.num_mip_levels = 0;
     checker.m_cl_Image_desc.num_samples = 0;
 
-    checker.SetupImage();
+    err = checker.SetupImage();
+    test_error(err, __FUNCTION__);
     checker.Init_rect();
     err = checker.verify_RW_Image_Mapping();
     test_error(err, __FUNCTION__);
@@ -122,21 +135,37 @@ REGISTER_TEST(mem_host_read_only_image)
 
     size_t array_size[5] = { 1, 10, 1, 10, 1 };
 
+    cl_int image3d_support = checkFor3DImageSupport(device);
+    if (image3d_support != CL_SUCCESS
+        && image3d_support != CL_IMAGE_FORMAT_NOT_SUPPORTED)
+    {
+        test_error(image3d_support, "Unable to check 3D image support");
+    }
+    bool supports_3d_images = (image3d_support == CL_SUCCESS);
+    bool supports_3d_image_writes =
+        is_extension_available(device, "cl_khr_3d_image_writes") != 0;
+
     cl_bool blocking[2] = { CL_TRUE, CL_FALSE };
     for (int flag = 0; flag < 2; flag++)
         for (int i = 0; i < 2; i++) // blocking
         {
             for (int p = 0; p < 3; p++)
             {
+                if (img_type[p] == CL_MEM_OBJECT_IMAGE3D && !supports_3d_images)
+                    continue;
+                cl_mem_flags mem_flag =
+                    adjust_3d_image_flags(img_type[p], buffer_mem_flags[flag],
+                                          supports_3d_image_writes);
+
                 err = test_mem_host_read_only_RW_Image(
-                    device, context, queue, blocking[i], buffer_mem_flags[flag],
-                    img_type[p], array_size[p], img_dims[p]);
+                    device, context, queue, blocking[i], mem_flag, img_type[p],
+                    array_size[p], img_dims[p]);
 
                 test_error(err, __FUNCTION__);
 
                 err = test_mem_host_read_only_RW_Image_Mapping(
-                    device, context, queue, blocking[i], buffer_mem_flags[flag],
-                    img_type[p], array_size[p], img_dims[p]);
+                    device, context, queue, blocking[i], mem_flag, img_type[p],
+                    array_size[p], img_dims[p]);
 
                 test_error(err, __FUNCTION__);
             }
@@ -168,9 +197,11 @@ static cl_int test_MEM_HOST_WRITE_ONLY_Image_RW(
     checker.m_cl_Image_desc.num_mip_levels = 0;
     checker.m_cl_Image_desc.num_samples = 0;
 
-    checker.SetupImage();
+    err = checker.SetupImage();
+    test_error(err, __FUNCTION__);
     checker.Init_rect();
-    checker.Setup_Test_Environment();
+    err = checker.Setup_Test_Environment();
+    test_error(err, __FUNCTION__);
 
     err = checker.verify_RW_Image();
     clFinish(queue);
@@ -201,9 +232,11 @@ static cl_int test_MEM_HOST_WRITE_ONLY_Image_RW_Mapping(
     checker.m_cl_Image_desc.num_mip_levels = 0;
     checker.m_cl_Image_desc.num_samples = 0;
 
-    checker.SetupImage();
+    err = checker.SetupImage();
+    test_error(err, __FUNCTION__);
     checker.Init_rect();
-    checker.Setup_Test_Environment();
+    err = checker.Setup_Test_Environment();
+    test_error(err, __FUNCTION__);
 
     err = checker.verify_RW_Image_Mapping();
     clFinish(queue);
@@ -248,20 +281,35 @@ REGISTER_TEST(mem_host_write_only_image)
 
     size_t array_size[5] = { 1, 10, 1, 10, 1 };
 
+    cl_int image3d_support = checkFor3DImageSupport(device);
+    if (image3d_support != CL_SUCCESS
+        && image3d_support != CL_IMAGE_FORMAT_NOT_SUPPORTED)
+    {
+        test_error(image3d_support, "Unable to check 3D image support");
+    }
+    bool supports_3d_images = (image3d_support == CL_SUCCESS);
+    bool supports_3d_image_writes =
+        is_extension_available(device, "cl_khr_3d_image_writes") != 0;
+
     cl_bool blocking[2] = { CL_TRUE, CL_FALSE };
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < 2; i++) // blocking
         {
             for (int p = 0; p < 3; p++)
             {
+                if (img_type[p] == CL_MEM_OBJECT_IMAGE3D && !supports_3d_images)
+                    continue;
+                cl_mem_flags mem_flag = adjust_3d_image_flags(
+                    img_type[p], buffer_mem_flags[k], supports_3d_image_writes);
+
                 err = test_MEM_HOST_WRITE_ONLY_Image_RW(
-                    device, context, queue, blocking[i], buffer_mem_flags[k],
-                    img_type[p], array_size[p], img_dims[p]);
+                    device, context, queue, blocking[i], mem_flag, img_type[p],
+                    array_size[p], img_dims[p]);
                 test_error(err, __FUNCTION__);
 
                 err = test_MEM_HOST_WRITE_ONLY_Image_RW_Mapping(
-                    device, context, queue, blocking[i], buffer_mem_flags[k],
-                    img_type[p], array_size[p], img_dims[p]);
+                    device, context, queue, blocking[i], mem_flag, img_type[p],
+                    array_size[p], img_dims[p]);
                 test_error(err, __FUNCTION__);
             }
         }
@@ -294,9 +342,11 @@ static cl_int test_mem_host_no_access_Image_RW(
     checker.m_cl_Image_desc.num_mip_levels = 0;
     checker.m_cl_Image_desc.num_samples = 0;
 
-    checker.SetupImage();
+    err = checker.SetupImage();
+    test_error(err, __FUNCTION__);
     checker.Init_rect();
-    checker.Setup_Test_Environment();
+    err = checker.Setup_Test_Environment();
+    test_error(err, __FUNCTION__);
     err = checker.verify_RW_Image();
     test_error(err, __FUNCTION__);
     clFinish(queue);
@@ -326,9 +376,11 @@ static cl_int test_mem_host_no_access_Image_RW_Mapping(
     checker.m_cl_Image_desc.num_mip_levels = 0;
     checker.m_cl_Image_desc.num_samples = 0;
 
-    checker.SetupImage();
+    err = checker.SetupImage();
+    test_error(err, __FUNCTION__);
     checker.Init_rect();
-    checker.Setup_Test_Environment();
+    err = checker.Setup_Test_Environment();
+    test_error(err, __FUNCTION__);
     err = checker.verify_RW_Image_Mapping();
     test_error(err, __FUNCTION__);
     clFinish(queue);
@@ -371,19 +423,36 @@ REGISTER_TEST(mem_host_no_access_image)
 
     size_t array_size[5] = { 1, 1, 1, 10, 10 };
 
+    cl_int image3d_support = checkFor3DImageSupport(device);
+    if (image3d_support != CL_SUCCESS
+        && image3d_support != CL_IMAGE_FORMAT_NOT_SUPPORTED)
+    {
+        test_error(image3d_support, "Unable to check 3D image support");
+    }
+    bool supports_3d_images = (image3d_support == CL_SUCCESS);
+    bool supports_3d_image_writes =
+        is_extension_available(device, "cl_khr_3d_image_writes") != 0;
+
     cl_bool blocking[2] = { CL_TRUE, CL_FALSE };
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < 2; i++) // blocking
         {
             for (int p = 0; p < 3; p++)
             {
-                err += test_mem_host_no_access_Image_RW(
-                    device, context, queue, blocking[i], buffer_mem_flags[k],
-                    img_type[p], array_size[p], img_dims[p]);
+                if (img_type[p] == CL_MEM_OBJECT_IMAGE3D && !supports_3d_images)
+                    continue;
+                cl_mem_flags mem_flag = adjust_3d_image_flags(
+                    img_type[p], buffer_mem_flags[k], supports_3d_image_writes);
 
-                err += test_mem_host_no_access_Image_RW_Mapping(
-                    device, context, queue, blocking[i], buffer_mem_flags[k],
-                    img_type[p], array_size[p], img_dims[p]);
+                err = test_mem_host_no_access_Image_RW(
+                    device, context, queue, blocking[i], mem_flag, img_type[p],
+                    array_size[p], img_dims[p]);
+                test_error(err, __FUNCTION__);
+
+                err = test_mem_host_no_access_Image_RW_Mapping(
+                    device, context, queue, blocking[i], mem_flag, img_type[p],
+                    array_size[p], img_dims[p]);
+                test_error(err, __FUNCTION__);
             }
         }
 
