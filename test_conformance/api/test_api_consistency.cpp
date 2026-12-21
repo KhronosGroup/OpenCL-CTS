@@ -937,27 +937,38 @@ REGISTER_TEST_VERSION(consistency_il_programs, Version(3, 0))
 
         // clCreateProgramWithIL
         // Returns CL_INVALID_OPERATION if no devices in context support
-        // Intermediate Language Programs.
+        // Intermediate Language Programs, or CL_INVALID_VALUE because bogus
+        // does not contain well-formed IL input.
 
         cl_uint bogus = 0xDEADBEEF;
         clProgramWrapper ilProgram =
             clCreateProgramWithIL(context, &bogus, sizeof(bogus), &error);
-        test_failure_error(
-            error, CL_INVALID_OPERATION,
-            "Device does not support IL Programs but clCreateProgramWithIL did "
-            "not return CL_INVALID_OPERATION");
+        if (error != CL_INVALID_OPERATION && error != CL_INVALID_VALUE)
+        {
+            log_error("ERROR: Device does not support IL Programs but "
+                      "clCreateProgramWithIL returned %s (expected "
+                      "CL_INVALID_OPERATION or CL_INVALID_VALUE from %s:%d)\n",
+                      IGetErrorString(error), __FILE__, __LINE__);
+            return TEST_FAIL;
+        }
 
         // clSetProgramSpecializationConstant
         // Returns CL_INVALID_OPERATION if no devices associated with program
-        // support Intermediate Language Programs.
+        // support Intermediate Language Programs, or CL_INVALID_PROGRAM
+        // because program was not created with clCreateProgramWithIL.
 
         cl_uint specConst = 42;
         error = clSetProgramSpecializationConstant(
             program, 0, sizeof(specConst), &specConst);
-        test_failure_error(error, CL_INVALID_OPERATION,
-                           "Device does not support IL Programs but "
-                           "clSetProgramSpecializationConstant did not return "
-                           "CL_INVALID_OPERATION");
+        if (error != CL_INVALID_OPERATION && error != CL_INVALID_PROGRAM)
+        {
+            log_error(
+                "ERROR: Device does not support IL Programs but "
+                "clSetProgramSpecializationConstant returned %s (expected "
+                "CL_INVALID_OPERATION or CL_INVALID_PROGRAM from %s:%d)\n",
+                IGetErrorString(error), __FILE__, __LINE__);
+            return TEST_FAIL;
+        }
     }
 
     return TEST_PASS;
