@@ -330,12 +330,18 @@ REGISTER_TEST_VERSION(consistency_device_enqueue, Version(3, 0))
 
         // clSetDefaultDeviceCommandQueue
         // Returns CL_INVALID_OPERATION if device does not support On-Device
-        // Queues.
+        // Queues, or CL_INVALID_COMMAND_QUEUE because command_queue is NULL.
         error = clSetDefaultDeviceCommandQueue(context, device, NULL);
-        test_failure_error(error, CL_INVALID_OPERATION,
-                           "CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES returned 0 "
-                           "but clSetDefaultDeviceCommandQueue did not return "
-                           "CL_INVALID_OPERATION");
+        if (error != CL_INVALID_OPERATION && error != CL_INVALID_COMMAND_QUEUE)
+        {
+            log_error(
+                "ERROR: CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES returned 0 "
+                "but clSetDefaultDeviceCommandQueue returned %s (expected "
+                "CL_INVALID_OPERATION or CL_INVALID_COMMAND_QUEUE from "
+                "%s:%d)\n",
+                IGetErrorString(error), __FILE__, __LINE__);
+            return TEST_FAIL;
+        }
     }
     else
     {
@@ -344,13 +350,43 @@ REGISTER_TEST_VERSION(consistency_device_enqueue, Version(3, 0))
             // clSetDefaultDeviceCommandQueue
             // Returns CL_INVALID_OPERATION if device does not support a
             // replaceable default On-Device Queue.
-            error = clSetDefaultDeviceCommandQueue(context, device, NULL);
-            test_failure_error(
-                error, CL_INVALID_OPERATION,
-                "CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES did not "
-                "include CL_DEVICE_QUEUE_REPLACEABLE_DEFAULT but "
-                "clSetDefaultDeviceCommandQueue did not return "
-                "CL_INVALID_OPERATION");
+            if ((dseCaps & CL_DEVICE_QUEUE_SUPPORTED) != 0)
+            {
+                const cl_queue_properties properties[] = {
+                    CL_QUEUE_PROPERTIES,
+                    CL_QUEUE_ON_DEVICE_DEFAULT | CL_QUEUE_ON_DEVICE
+                        | CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE,
+                    0
+                };
+                clCommandQueueWrapper deviceQueue =
+                    clCreateCommandQueueWithProperties(context, device,
+                                                       properties, &error);
+                test_error(error, "Unable to create on-device command queue");
+                error = clSetDefaultDeviceCommandQueue(context, device,
+                                                       deviceQueue);
+                test_failure_error(
+                    error, CL_INVALID_OPERATION,
+                    "CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES did not "
+                    "include CL_DEVICE_QUEUE_REPLACEABLE_DEFAULT but "
+                    "clSetDefaultDeviceCommandQueue did not return "
+                    "CL_INVALID_OPERATION");
+            }
+            else
+            {
+                error = clSetDefaultDeviceCommandQueue(context, device, NULL);
+                if (error != CL_INVALID_OPERATION
+                    && error != CL_INVALID_COMMAND_QUEUE)
+                {
+                    log_error(
+                        "ERROR: CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES did not "
+                        "include CL_DEVICE_QUEUE_REPLACEABLE_DEFAULT but "
+                        "clSetDefaultDeviceCommandQueue returned %s (expected "
+                        "CL_INVALID_OPERATION or CL_INVALID_COMMAND_QUEUE from "
+                        "%s:%d)\n",
+                        IGetErrorString(error), __FILE__, __LINE__);
+                    return TEST_FAIL;
+                }
+            }
         }
 
         // If CL_DEVICE_QUEUE_REPLACEABLE_DEFAULT is set,
