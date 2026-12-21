@@ -26,7 +26,7 @@ Relationals,relationals/test_relationals
 # #########################################
 # General operation
 # #########################################
-Thread Dimensions,thread_dimensions/test_thread_dimensions quick*
+Thread Dimensions,thread_dimensions/test_thread_dimensions -w
 #Multiple Device/Context,multiple_device_context/test_multiples
 Atomics,atomics/test_atomics
 Profiling,profiling/test_profiling
