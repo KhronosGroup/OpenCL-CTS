@@ -1253,82 +1253,13 @@ int is_image_format_supported(cl_context context, cl_mem_flags flags,
 
 size_t get_pixel_bytes(const cl_image_format *fmt)
 {
-    size_t chanCount;
-    switch (fmt->image_channel_order)
+    size_t pixelSize = get_pixel_size(fmt);
+    if (pixelSize == 0)
     {
-        case CL_R:
-        case CL_A:
-        case CL_Rx:
-        case CL_INTENSITY:
-        case CL_LUMINANCE:
-        case CL_DEPTH: chanCount = 1; break;
-        case CL_RG:
-        case CL_RA:
-        case CL_RGx: chanCount = 2; break;
-        case CL_RGB:
-        case CL_RGBx:
-        case CL_sRGB:
-        case CL_sRGBx: chanCount = 3; break;
-        case CL_RGBA:
-        case CL_ARGB:
-        case CL_BGRA:
-        case CL_sBGRA:
-        case CL_sRGBA:
-#ifdef CL_1RGB_APPLE
-        case CL_1RGB_APPLE:
-#endif
-#ifdef CL_BGR1_APPLE
-        case CL_BGR1_APPLE:
-#endif
-            chanCount = 4;
-            break;
-        default:
-            log_error("Unknown channel order at %s:%d!\n", __FILE__, __LINE__);
-            abort();
-            break;
+        log_error("Unknown image format at %s:%d!\n", __FILE__, __LINE__);
+        abort();
     }
-
-    switch (fmt->image_channel_data_type)
-    {
-        case CL_UNORM_SHORT_565:
-        case CL_UNORM_SHORT_555: return 2;
-
-        case CL_UNORM_INT_101010:
-        case CL_UNORM_INT_101010_2:
-        case CL_UNORM_INT_2_101010_EXT: return 4;
-
-        case CL_SNORM_INT8:
-        case CL_UNORM_INT8:
-        case CL_SIGNED_INT8:
-        case CL_UNSIGNED_INT8: return chanCount;
-
-        case CL_UNSIGNED_INT10X6_EXT:
-        case CL_UNSIGNED_INT12X4_EXT:
-        case CL_UNSIGNED_INT14X2_EXT:
-        case CL_UNORM_INT10X6_EXT:
-        case CL_UNORM_INT12X4_EXT:
-        case CL_UNORM_INT14X2_EXT:
-        case CL_SNORM_INT16:
-        case CL_UNORM_INT16:
-        case CL_HALF_FLOAT:
-        case CL_SIGNED_INT16:
-        case CL_UNSIGNED_INT16:
-#ifdef CL_SFIXED14_APPLE
-        case CL_SFIXED14_APPLE:
-#endif
-            return chanCount * 2;
-
-        case CL_SIGNED_INT32:
-        case CL_UNSIGNED_INT32:
-        case CL_FLOAT: return chanCount * 4;
-
-        default:
-            log_error("Unknown channel data type at %s:%d!\n", __FILE__,
-                      __LINE__);
-            abort();
-    }
-
-    return 0;
+    return pixelSize;
 }
 
 test_status verifyImageSupport(cl_device_id device)

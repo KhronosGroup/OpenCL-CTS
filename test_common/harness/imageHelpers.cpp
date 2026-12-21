@@ -121,13 +121,24 @@ uint32_t get_format_channel_count(const cl_image_format *format)
     return get_channel_order_channel_count(format->image_channel_order);
 }
 
+uint32_t get_active_channel_count(const cl_image_format *format)
+{
+    switch (format->image_channel_order)
+    {
+        case CL_Rx: return 1;
+        case CL_RGx: return 2;
+        case CL_RGBx:
+        case CL_sRGBx: return 3;
+        default: return get_format_channel_count(format);
+    }
+}
+
 uint32_t get_channel_order_channel_count(cl_channel_order order)
 {
     switch (order)
     {
         case CL_R:
         case CL_A:
-        case CL_Rx:
         case CL_INTENSITY:
         case CL_LUMINANCE:
         case CL_DEPTH:
@@ -135,6 +146,7 @@ uint32_t get_channel_order_channel_count(cl_channel_order order)
 
         case CL_RG:
         case CL_RA:
+        case CL_Rx:
         case CL_RGx: return 2;
 
         case CL_RGB:
@@ -354,6 +366,42 @@ uint32_t get_pixel_size(const cl_image_format *format)
     }
 }
 
+uint32_t get_active_pixel_size(const cl_image_format *format)
+{
+    switch (format->image_channel_data_type)
+    {
+        case CL_SNORM_INT8:
+        case CL_UNORM_INT8:
+        case CL_SIGNED_INT8:
+        case CL_UNSIGNED_INT8: return get_active_channel_count(format);
+
+        case CL_SNORM_INT16:
+        case CL_UNORM_INT16:
+        case CL_SIGNED_INT16:
+        case CL_UNSIGNED_INT16:
+        case CL_HALF_FLOAT:
+#ifdef CL_SFIXED14_APPLE
+        case CL_SFIXED14_APPLE:
+#endif
+        case CL_UNSIGNED_INT10X6_EXT:
+        case CL_UNSIGNED_INT12X4_EXT:
+        case CL_UNSIGNED_INT14X2_EXT:
+        case CL_UNORM_INT10X6_EXT:
+        case CL_UNORM_INT12X4_EXT:
+        case CL_UNORM_INT14X2_EXT:
+            return get_active_channel_count(format) * sizeof(cl_ushort);
+
+        case CL_SIGNED_INT32:
+        case CL_UNSIGNED_INT32:
+            return get_active_channel_count(format) * sizeof(cl_int);
+
+        case CL_FLOAT:
+            return get_active_channel_count(format) * sizeof(cl_float);
+
+        default: return get_pixel_size(format);
+    }
+}
+
 uint32_t next_power_of_two(uint32_t v)
 {
     v--;
@@ -519,6 +567,8 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
                          const char *bPtr)
 {
     size_t pixel_size = get_pixel_size(imageInfo->format);
+    size_t active_channels = get_active_channel_count(imageInfo->format);
+    size_t compare_size = get_active_pixel_size(imageInfo->format);
     size_t column;
 
     for (column = 0; column < imageInfo->width; column++)
@@ -551,9 +601,7 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
             // defined bits only.
             case CL_UNSIGNED_INT10X6_EXT:
             case CL_UNORM_INT10X6_EXT: {
-                const size_t channel_count =
-                    get_format_channel_count(imageInfo->format);
-                for (size_t chan = 0; chan < channel_count; ++chan)
+                for (size_t chan = 0; chan < active_channels; ++chan)
                 {
                     cl_ushort aChanVal = 0;
                     cl_ushort bChanVal = 0;
@@ -568,9 +616,7 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
             break;
             case CL_UNSIGNED_INT12X4_EXT:
             case CL_UNORM_INT12X4_EXT: {
-                const size_t channel_count =
-                    get_format_channel_count(imageInfo->format);
-                for (size_t chan = 0; chan < channel_count; ++chan)
+                for (size_t chan = 0; chan < active_channels; ++chan)
                 {
                     cl_ushort aChanVal = 0;
                     cl_ushort bChanVal = 0;
@@ -585,9 +631,7 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
             break;
             case CL_UNSIGNED_INT14X2_EXT:
             case CL_UNORM_INT14X2_EXT: {
-                const size_t channel_count =
-                    get_format_channel_count(imageInfo->format);
-                for (size_t chan = 0; chan < channel_count; ++chan)
+                for (size_t chan = 0; chan < active_channels; ++chan)
                 {
                     cl_ushort aChanVal = 0;
                     cl_ushort bChanVal = 0;
@@ -602,9 +646,7 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
             break;
 
             case CL_SNORM_INT8: {
-                const size_t channel_count =
-                    get_format_channel_count(imageInfo->format);
-                for (size_t chan = 0; chan < channel_count; ++chan)
+                for (size_t chan = 0; chan < active_channels; ++chan)
                 {
                     cl_uchar aChanVal = 0;
                     cl_uchar bChanVal = 0;
@@ -624,9 +666,7 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
             break;
 
             case CL_SNORM_INT16: {
-                const size_t channel_count =
-                    get_format_channel_count(imageInfo->format);
-                for (size_t chan = 0; chan < channel_count; ++chan)
+                for (size_t chan = 0; chan < active_channels; ++chan)
                 {
                     cl_ushort aChanVal = 0;
                     cl_ushort bChanVal = 0;
@@ -646,7 +686,7 @@ size_t compare_scanlines(const image_descriptor *imageInfo, const char *aPtr,
             break;
 
             default:
-                if (memcmp(aPtr, bPtr, pixel_size) != 0) return column;
+                if (memcmp(aPtr, bPtr, compare_size) != 0) return column;
                 break;
         }
 
@@ -3110,7 +3150,7 @@ void pack_image_pixel_error(const float *srcVector,
                             const cl_image_format *imageFormat,
                             const void *results, float *errors)
 {
-    size_t channelCount = get_format_channel_count(imageFormat);
+    size_t channelCount = get_active_channel_count(imageFormat);
     switch (imageFormat->image_channel_data_type)
     {
         case CL_HALF_FLOAT: {

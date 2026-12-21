@@ -415,7 +415,9 @@ int test_write_image_3D(cl_device_id device, cl_context context,
                             float max_err           = MAX_lRGB_TO_sRGB_CONVERSION_ERROR;
                             float err[4]            = {0.0f};
 
-                            for( unsigned int j = 0; j < get_format_channel_count( imageInfo->format ); j++ )
+                            for (unsigned int j = 0; j
+                                 < get_active_channel_count(imageInfo->format);
+                                 j++)
                             {
                                 if(j < 3)
                                 {
@@ -494,7 +496,9 @@ int test_write_image_3D(cl_device_id device, cl_context context,
                             filter_undefined_bits(imageInfo, resultPtr);
 
                             // Exact result passes every time
-                            if( memcmp( resultBuffer, resultPtr, get_pixel_size( imageInfo->format ) ) != 0 )
+                            if (memcmp(resultBuffer, resultPtr,
+                                       get_active_pixel_size(imageInfo->format))
+                                != 0)
                             {
                                 // result is inexact.  Calculate error
                                 int failure = 1;

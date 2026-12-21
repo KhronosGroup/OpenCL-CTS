@@ -191,10 +191,15 @@ static int test_imagearraycopy_single_format(
         log_error("ERROR: Results did not validate!\n");
         auto inchar = static_cast<unsigned char *>(imgptr.get());
         auto outchar = static_cast<unsigned char *>(bufptr.get());
+        image_descriptor pixelInfo = compareImageInfo;
+        pixelInfo.width = 1;
         int failuresPrinted = 0;
         for (size_t i = 0; i < buffer_size; i += elem_size)
         {
-            if (memcmp(&inchar[i], &outchar[i], elem_size) != 0)
+            if (compare_scanlines(&pixelInfo,
+                                  reinterpret_cast<const char *>(&inchar[i]),
+                                  reinterpret_cast<const char *>(&outchar[i]))
+                < 1)
             {
                 log_error("%zu(0x%zx) -> expected [", i, i);
                 for (size_t j = 0; j < elem_size; j++)

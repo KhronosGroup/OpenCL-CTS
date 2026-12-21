@@ -1221,11 +1221,12 @@ int validate_image_2D_sRGB_results(
 bool validate_float_write_results( float *expected, float *actual, image_descriptor *imageInfo )
 {
     bool pass = true;
+    const size_t active_channels = get_active_channel_count(imageInfo->format);
     // Compare floats
-    if( memcmp( expected, actual, sizeof( cl_float ) * get_format_channel_count( imageInfo->format ) ) != 0 )
+    if (memcmp(expected, actual, sizeof(cl_float) * active_channels) != 0)
     {
         // 8.3.3 Fix up cases where we have NaNs or flushed denorms; "all other values must be preserved"
-        for ( size_t j = 0; j < get_format_channel_count( imageInfo->format ); j++ )
+        for (size_t j = 0; j < active_channels; j++)
         {
             if ( isnan( expected[j] ) && isnan( actual[j] ) )
                 continue;
@@ -1244,11 +1245,14 @@ bool validate_float_write_results( float *expected, float *actual, image_descrip
 bool validate_half_write_results( cl_half *expected, cl_half *actual, image_descriptor *imageInfo )
 {
     bool pass = true;
+    const size_t active_channels = get_active_channel_count(imageInfo->format);
     // Compare half floats
-    if (memcmp(expected, actual, sizeof( cl_half ) * get_format_channel_count(imageInfo->format)) != 0) {
+    if (memcmp(expected, actual, sizeof(cl_half) * active_channels) != 0)
+    {
 
         // 8.3.2 Fix up cases where we have NaNs or generated half denormals
-        for ( size_t j = 0; j < get_format_channel_count( imageInfo->format ); j++ ) {
+        for (size_t j = 0; j < active_channels; j++)
+        {
             if ( is_half_nan( expected[j] ) && is_half_nan( actual[j] ) )
                 continue;
             if ( is_half_denorm( expected[j] ) && is_half_zero( actual[j] ) )
