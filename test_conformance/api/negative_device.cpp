@@ -133,12 +133,12 @@ REGISTER_TEST(negative_get_device_ids)
 /* Negative Tests for clGetDeviceAndHostTimer */
 REGISTER_TEST_VERSION(negative_get_device_and_host_timer, Version(2, 1))
 {
-    cl_ulong *device_timestamp = nullptr, *host_timestamp = nullptr;
+    cl_ulong device_timestamp = 0, host_timestamp = 0;
     cl_int err = CL_SUCCESS;
     for (auto invalid_device : get_invalid_objects<cl_device_id>(device))
     {
-        err = clGetDeviceAndHostTimer(invalid_device, device_timestamp,
-                                      host_timestamp);
+        err = clGetDeviceAndHostTimer(invalid_device, &device_timestamp,
+                                      &host_timestamp);
         test_failure_error_ret(
             err, CL_INVALID_DEVICE,
             "clGetDeviceAndHostTimer should return CL_INVALID_DEVICE when: "
@@ -169,7 +169,7 @@ REGISTER_TEST_VERSION(negative_get_device_and_host_timer, Version(2, 1))
         log_info("Platform Supports Timers\n");
         log_info("Skipping CL_INVALID_OPERATION tests\n");
 
-        err = clGetDeviceAndHostTimer(device, nullptr, host_timestamp);
+        err = clGetDeviceAndHostTimer(device, nullptr, &host_timestamp);
         test_failure_error_ret(
             err, CL_INVALID_VALUE,
             "clGetDeviceAndHostTimer should return CL_INVALID_VALUE when: "
@@ -177,7 +177,7 @@ REGISTER_TEST_VERSION(negative_get_device_and_host_timer, Version(2, 1))
             "device_timestamp ",
             TEST_FAIL);
 
-        err = clGetDeviceAndHostTimer(device, device_timestamp, nullptr);
+        err = clGetDeviceAndHostTimer(device, &device_timestamp, nullptr);
         test_failure_error_ret(
             err, CL_INVALID_VALUE,
             "clGetDeviceAndHostTimer should return CL_INVALID_VALUE when: "
@@ -190,7 +190,8 @@ REGISTER_TEST_VERSION(negative_get_device_and_host_timer, Version(2, 1))
         log_info("Platform does not Support Timers\n");
         log_info("Skipping CL_INVALID_VALUE tests\n");
 
-        err = clGetDeviceAndHostTimer(device, device_timestamp, host_timestamp);
+        err =
+            clGetDeviceAndHostTimer(device, &device_timestamp, &host_timestamp);
         test_failure_error_ret(
             err, CL_INVALID_OPERATION,
             "clGetDeviceAndHostTimer should return CL_INVALID_OPERATION when: "
