@@ -26,10 +26,14 @@
 
 #include "utility.h"
 
-#if defined(__SSE__) || _M_IX86_FP == 1
+#if defined(__SSE__)                                                           \
+    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))             \
+        && !defined(_M_ARM64EC))
 #include <xmmintrin.h>
 #endif
-#if defined(__SSE2__) || _M_IX86_FP == 2 || defined(_M_X64)
+#if defined(__SSE2__)                                                          \
+    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))             \
+        && !defined(_M_ARM64EC))
 #include <emmintrin.h>
 #endif
 
@@ -854,7 +858,9 @@ double reference_add(double x, double y)
     volatile float a = (float)x;
     volatile float b = (float)y;
 
-#if defined(__SSE__) || _M_IX86_FP == 1
+#if defined(__SSE__)                                                           \
+    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))             \
+        && !defined(_M_ARM64EC))
     // defeat x87
     __m128 va = _mm_set_ss((float)a);
     __m128 vb = _mm_set_ss((float)b);
@@ -953,7 +959,9 @@ double reference_subtract(double x, double y)
 {
     volatile float a = (float)x;
     volatile float b = (float)y;
-#if defined(__SSE__) || _M_IX86_FP == 1
+#if defined(__SSE__)                                                           \
+    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))             \
+        && !defined(_M_ARM64EC))
     // defeat x87
     __m128 va = _mm_set_ss((float)a);
     __m128 vb = _mm_set_ss((float)b);
@@ -971,7 +979,9 @@ double reference_multiply(double x, double y)
 {
     volatile float a = (float)x;
     volatile float b = (float)y;
-#if defined(__SSE__) || _M_IX86_FP == 1
+#if defined(__SSE__)                                                           \
+    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))             \
+        && !defined(_M_ARM64EC))
     // defeat x87
     __m128 va = _mm_set_ss((float)a);
     __m128 vb = _mm_set_ss((float)b);
@@ -6043,7 +6053,8 @@ double reference_cosh(double x) { return cosh(x); }
 long double reference_sqrtl(long double x)
 {
 #if defined(__SSE2__)                                                          \
-    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64)))
+    || (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))             \
+        && !defined(_M_ARM64EC))
     __m128d result128 = _mm_set_sd((double)x);
     result128 = _mm_sqrt_sd(result128, result128);
     return _mm_cvtsd_f64(result128);
