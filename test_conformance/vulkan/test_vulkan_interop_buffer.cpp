@@ -1025,6 +1025,7 @@ int run_test_with_multi_import_diff_ctx(
                 vkDevice.getPhysicalDevice());
     VulkanSemaphore vkVk2CLSemaphore(vkDevice, vkExternalSemaphoreHandleType);
     VulkanSemaphore vkCl2VkSemaphore(vkDevice, vkExternalSemaphoreHandleType);
+    VulkanSemaphore vkCl2VkSemaphore2(vkDevice, vkExternalSemaphoreHandleType);
     std::shared_ptr<VulkanFence> fence = nullptr;
 
     VulkanQueue &vkQueue = vkDevice.getQueue(getVulkanQueueFamily());
@@ -1079,7 +1080,7 @@ int run_test_with_multi_import_diff_ctx(
             deviceId));
 
         clCl2VkExternalSemaphore2.reset(new clExternalExportableSemaphore(
-            vkCl2VkSemaphore, context2, vkExternalSemaphoreHandleType,
+            vkCl2VkSemaphore2, context2, vkExternalSemaphoreHandleType,
             deviceId));
     }
 
@@ -1296,7 +1297,7 @@ int run_test_with_multi_import_diff_ctx(
                     }
                     else
                     {
-                        vkQueue.submit(vkCl2VkSemaphore, vkCommandBuffer,
+                        vkQueue.submit(vkCl2VkSemaphore2, vkCommandBuffer,
                                        vkVk2CLSemaphore);
                     }
                 }
