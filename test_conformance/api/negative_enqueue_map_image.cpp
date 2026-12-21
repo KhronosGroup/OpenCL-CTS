@@ -159,9 +159,10 @@ REGISTER_TEST(negative_enqueue_map_image)
                 }
                 test_error(error, "Failed to create image");
 
+                size_t row_pitch = 0, slice_pitch = 0;
                 void *map = clEnqueueMapImage(
                     queue, image, CL_TRUE, CL_MAP_WRITE, origin, region,
-                    nullptr, nullptr, 0, nullptr, nullptr, &error);
+                    &row_pitch, &slice_pitch, 0, nullptr, nullptr, &error);
 
                 constexpr const char *write_err_msg =
                     "clEnqueueMapImage should return CL_INVALID_OPERATION "
@@ -173,8 +174,8 @@ REGISTER_TEST(negative_enqueue_map_image)
 
                 map = clEnqueueMapImage(queue, image, CL_TRUE,
                                         CL_MAP_WRITE_INVALIDATE_REGION, origin,
-                                        region, nullptr, nullptr, 0, nullptr,
-                                        nullptr, &error);
+                                        region, &row_pitch, &slice_pitch, 0,
+                                        nullptr, nullptr, &error);
 
                 constexpr const char *write_invalidate_err_msg =
                     "clEnqueueMapImage should return CL_INVALID_OPERATION "
