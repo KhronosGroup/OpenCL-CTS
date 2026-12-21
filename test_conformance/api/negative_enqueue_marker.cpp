@@ -46,6 +46,15 @@ REGISTER_TEST(negative_enqueue_marker_with_wait_list)
 
     err =
         clEnqueueMarkerWithWaitList(queue, 1, &different_ctx_event, &ret_event);
+    if (err == CL_SUCCESS)
+    {
+        clSetUserEventStatus(different_ctx_event, CL_COMPLETE);
+        if (ret_event != nullptr)
+        {
+            clReleaseEvent(ret_event);
+            ret_event = nullptr;
+        }
+    }
     test_failure_error_ret(
         err, CL_INVALID_CONTEXT,
         "clEnqueueMarkerWithWaitList should return CL_INVALID_CONTEXT when: "
@@ -71,6 +80,15 @@ REGISTER_TEST(negative_enqueue_marker_with_wait_list)
     test_error(err, "clCreateUserEvent failed");
 
     err = clEnqueueMarkerWithWaitList(queue, 0, &event, &ret_event);
+    if (err == CL_SUCCESS)
+    {
+        clSetUserEventStatus(event, CL_COMPLETE);
+        if (ret_event != nullptr)
+        {
+            clReleaseEvent(ret_event);
+            ret_event = nullptr;
+        }
+    }
     test_failure_error_ret(
         err, CL_INVALID_EVENT_WAIT_LIST,
         "clEnqueueMarkerWithWaitList should return CL_INVALID_EVENT_WAIT_LIST "
