@@ -104,7 +104,7 @@ const VulkanPhysicalDevice &getVulkanPhysicalDevice(bool useValidationLayers)
     if ((pdIdx >= physicalDeviceList.size())
         || (physicalDeviceList[pdIdx] == (VkPhysicalDevice)VK_NULL_HANDLE))
     {
-        throw std::runtime_error("failed to find a suitable GPU!");
+        throw VulkanDeviceNotFound();
     }
     std::cout << "Selected physical device is: " << physicalDeviceList[pdIdx]
               << std::endl;
@@ -141,7 +141,7 @@ getAssociatedVulkanPhysicalDevice(cl_device_id deviceId,
     if ((pdIdx >= physicalDeviceList.size())
         || (physicalDeviceList[pdIdx] == (VkPhysicalDevice)VK_NULL_HANDLE))
     {
-        throw std::runtime_error("failed to find a suitable GPU!");
+        throw VulkanDeviceNotFound();
     }
     std::cout << "Selected physical device is: " << physicalDeviceList[pdIdx]
               << std::endl;
