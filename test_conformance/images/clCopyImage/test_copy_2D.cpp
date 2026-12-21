@@ -20,7 +20,7 @@ int test_copy_image_size_2D(cl_context context, cl_command_queue queue,
                             image_descriptor *dstImageInfo, MTdata d,
                             const image_test_context_t &ctx)
 {
-    size_t sourcePos[ 3 ], destPos[ 3 ], regionSize[ 3 ];
+    size_t sourcePos[4] = { 0 }, destPos[4] = { 0 }, regionSize[3];
     int ret = 0, retCode;
     size_t src_lod = 0, src_width_lod = srcImageInfo->width, src_row_pitch_lod;
     size_t src_height_lod = srcImageInfo->height;
