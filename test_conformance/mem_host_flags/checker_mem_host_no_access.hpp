@@ -55,7 +55,7 @@ template <class T> cl_int cBuffer_check_mem_host_no_access<T>::SetupBuffer()
     test_error(err, "clCreateBuffer error");
     err = this->Check_GetMemObjectInfo(this->buffer_mem_flag);
 
-    if (this->buffer_mem_flag | CL_MEM_USE_HOST_PTR)
+    if (this->buffer_mem_flag & CL_MEM_USE_HOST_PTR)
     {
         this->pHost_ptr = (void *)this->host_m_1.pData;
     }
@@ -85,11 +85,13 @@ cl_int cBuffer_check_mem_host_no_access<T>::verify_RW_Buffer()
         this->m_queue, this->m_buffer, this->m_blocking, 0,
         this->get_block_size_bytes(), this->host_m_1.pData, 0, NULL, NULL);
 
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error(
-            "Calling clEnqueueWriteBuffer on a memory object created with the "
-            "CL_MEM_HOST_NO_ACCESS flag should not return CL_SUCCESS\n");
+            "Calling clEnqueueReadBuffer on a memory object created with the "
+            "CL_MEM_HOST_NO_ACCESS flag should return CL_INVALID_OPERATION "
+            "(got %s)\n",
+            IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }
@@ -103,11 +105,13 @@ cl_int cBuffer_check_mem_host_no_access<T>::verify_RW_Buffer()
                                0, this->get_block_size_bytes(),
                                this->host_m_1.pData, 0, NULL, NULL);
 
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error(
             "Calling clEnqueueWriteBuffer on a memory object created with the "
-            "CL_MEM_HOST_NO_ACCESS flag should not return CL_SUCCESS\n");
+            "CL_MEM_HOST_NO_ACCESS flag should return CL_INVALID_OPERATION "
+            "(got %s)\n",
+            IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }
@@ -132,11 +136,13 @@ cl_int cBuffer_check_mem_host_no_access<T>::verify_RW_Buffer_rect()
         this->host_row_pitch_bytes, this->host_slice_pitch_bytes,
         this->host_m_2.pData, 0, NULL, NULL);
 
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error(
             "Calling clEnqueueReadBufferRect on a memory object created with "
-            "the CL_MEM_HOST_NO_ACCESS flag should not return CL_SUCCESS\n");
+            "the CL_MEM_HOST_NO_ACCESS flag should return CL_INVALID_OPERATION "
+            "(got %s)\n",
+            IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }
@@ -153,11 +159,13 @@ cl_int cBuffer_check_mem_host_no_access<T>::verify_RW_Buffer_rect()
         this->host_row_pitch_bytes, this->host_slice_pitch_bytes,
         this->host_m_2.pData, 0, NULL, NULL);
 
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error(
             "Calling clEnqueueWriteBufferRect on a memory object created with "
-            "the CL_MEM_HOST_NO_ACCESS flag should not return CL_SUCCESS\n");
+            "the CL_MEM_HOST_NO_ACCESS flag should return CL_INVALID_OPERATION "
+            "(got %s)\n",
+            IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }
@@ -179,11 +187,12 @@ cl_int cBuffer_check_mem_host_no_access<T>::verify_RW_Buffer_mapping()
     dataPtr = clEnqueueMapBuffer(
         this->m_queue, this->m_buffer, this->m_blocking, CL_MAP_READ, 0,
         this->get_block_size_bytes(), 0, NULL, NULL, &err);
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error("Calling clEnqueueMapBuffer (CL_MAP_READ) on a memory object "
-                  "created with the CL_MEM_HOST_NO_ACCESS flag should not "
-                  "return CL_SUCCESS\n");
+                  "created with the CL_MEM_HOST_NO_ACCESS flag should return "
+                  "CL_INVALID_OPERATION (got %s)\n",
+                  IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }
@@ -204,11 +213,12 @@ cl_int cBuffer_check_mem_host_no_access<T>::verify_RW_Buffer_mapping()
     dataPtr = clEnqueueMapBuffer(
         this->m_queue, this->m_buffer, this->m_blocking, CL_MAP_WRITE, 0,
         this->get_block_size_bytes(), 0, NULL, NULL, &err);
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error("Calling clEnqueueMapBuffer (CL_MAP_WRITE) on a memory "
                   "object created with the CL_MEM_HOST_NO_ACCESS flag should "
-                  "not return CL_SUCCESS\n");
+                  "return CL_INVALID_OPERATION (got %s)\n",
+                  IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }

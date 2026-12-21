@@ -204,19 +204,24 @@ cl_int cBuffer_checker<T>::SetupASSubBuffer(cl_mem_flags parent_buffer_flag)
         this->host_m_1.pData, 0, NULL,
         NULL); // update the mem_1
 
-    if (err == CL_SUCCESS
-        && (parent_buffer_flag
-            & (CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_NO_ACCESS)))
+    if (parent_buffer_flag & (CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_NO_ACCESS))
     {
-        log_error("Calling clEnqueueReadBufferRect on a memory object created "
-                  "with the CL_MEM_HOST_WRITE_ONLY flag or the "
-                  "CL_MEM_HOST_NO_ACCESS flag should not return CL_SUCCESS\n");
-        err = FAILURE;
-        return err;
+        if (err != CL_INVALID_OPERATION)
+        {
+            log_error(
+                "Calling clEnqueueReadBufferRect on a memory object created "
+                "with the CL_MEM_HOST_WRITE_ONLY flag or the "
+                "CL_MEM_HOST_NO_ACCESS flag should return CL_INVALID_OPERATION "
+                "(got %s)\n",
+                IGetErrorString(err));
+            err = FAILURE;
+            return err;
+        }
+        err = CL_SUCCESS;
     }
     else
     {
-        err = CL_SUCCESS;
+        test_error(err, "clEnqueueReadBufferRect error");
     }
 
     cl_mem_flags f = 0;
@@ -232,7 +237,7 @@ cl_int cBuffer_checker<T>::SetupASSubBuffer(cl_mem_flags parent_buffer_flag)
                           &(this->m_sub_buffer_region), &err);
     test_error(err, "clCreateSubBuffer error");
 
-    if (parent_buffer_flag | CL_MEM_USE_HOST_PTR)
+    if (parent_buffer_flag & CL_MEM_USE_HOST_PTR)
     {
         this->pHost_ptr = (this->host_m_0.pData
                            + this->m_sub_buffer_region.origin / sizeof(T));
