@@ -232,11 +232,13 @@ template <class T> cl_int cImage_check_mem_host_read_only<T>::verify_RW_Image()
         this->region, this->buffer_row_pitch_bytes,
         this->buffer_slice_pitch_bytes, this->host_m_2.pData, 0, NULL, &event);
 
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error(
             "Calling clEnqueueWriteImage on a memory object created with the "
-            "CL_MEM_HOST_READ_ONLY flag should not return CL_SUCCESS\n");
+            "CL_MEM_HOST_READ_ONLY flag should return CL_INVALID_OPERATION "
+            "(got %s)\n",
+            IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }
@@ -290,11 +292,12 @@ cl_int cImage_check_mem_host_read_only<T>::verify_RW_Image_Mapping()
         this->buffer_origin, this->region, &(this->buffer_row_pitch_bytes),
         &(this->buffer_slice_pitch_bytes), 0, NULL, &event, &err);
 
-    if (err == CL_SUCCESS)
+    if (err != CL_INVALID_OPERATION)
     {
         log_error("Calling clEnqueueMapImage (CL_MAP_WRITE) on a memory object "
-                  "created with the CL_MEM_HOST_READ_ONLY flag should not "
-                  "return CL_SUCCESS\n");
+                  "created with the CL_MEM_HOST_READ_ONLY flag should return "
+                  "CL_INVALID_OPERATION (got %s)\n",
+                  IGetErrorString(err));
         err = FAILURE;
         return FAILURE;
     }

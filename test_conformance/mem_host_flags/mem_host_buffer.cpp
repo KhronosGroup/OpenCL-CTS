@@ -374,7 +374,7 @@ static cl_int test_mem_host_no_access_buffer_RW(
 
     test_error(err, __FUNCTION__);
     checker.Setup_Test_Environment();
-    err = checker.verify_RW_Buffer_mapping();
+    err = checker.verify_RW_Buffer();
     test_error(err, __FUNCTION__);
     clFinish(queue);
 
@@ -403,7 +403,7 @@ static cl_int test_mem_host_no_access_buffer_RW_Rect(
 
     test_error(err, __FUNCTION__);
     checker.Setup_Test_Environment();
-    err = checker.verify_RW_Buffer_mapping();
+    err = checker.verify_RW_Buffer_rect();
     test_error(err, __FUNCTION__);
     clFinish(queue);
 
