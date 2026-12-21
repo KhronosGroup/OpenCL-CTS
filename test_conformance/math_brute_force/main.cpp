@@ -20,12 +20,17 @@
 #include "common.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <memory>
+#include <mutex>
+#include <queue>
 #include <string>
 #include <vector>
 
+#include "harness/alloc.h"
 #include "harness/errorHelpers.h"
 #include "harness/kernelHelpers.h"
 #include "harness/parseParameters.h"
@@ -58,12 +63,11 @@
 
 cl_device_id gDevice = NULL;
 cl_context gContext = NULL;
-cl_command_queue gQueue = NULL;
 static size_t gStartTestNumber = ~0u;
 static size_t gEndTestNumber = ~0u;
 int gSkipCorrectnessTesting = 0;
 static int gStopOnError = 0;
-static bool gSkipRestOfTests;
+static std::atomic<bool> gSkipRestOfTests{ false };
 int gForceFTZ = 0;
 int gHostFill = 0;
 int gHasDouble = 0;
@@ -89,19 +93,277 @@ int gCheckTininessBeforeRounding = 1;
 int gIsInRTZMode = 0;
 uint32_t gMaxVectorSizeIndex = VECTOR_SIZE_COUNT;
 uint32_t gMinVectorSizeIndex = 0;
-void *gIn = NULL;
-void *gIn2 = NULL;
-void *gIn3 = NULL;
-void *gOut_Ref = NULL;
-void *gOut[VECTOR_SIZE_COUNT] = { NULL, NULL, NULL, NULL, NULL, NULL };
-void *gOut_Ref2 = NULL;
-void *gOut2[VECTOR_SIZE_COUNT] = { NULL, NULL, NULL, NULL, NULL, NULL };
-cl_mem gInBuffer = NULL;
-cl_mem gInBuffer2 = NULL;
-cl_mem gInBuffer3 = NULL;
-cl_mem gOutBuffer[VECTOR_SIZE_COUNT] = { NULL, NULL, NULL, NULL, NULL, NULL };
-cl_mem gOutBuffer2[VECTOR_SIZE_COUNT] = { NULL, NULL, NULL, NULL, NULL, NULL };
-static MTdataHolder gMTdata;
+
+thread_local MathResources *gThreadResources = nullptr;
+static std::mutex gStatsMutex;
+
+MathResources::~MathResources()
+{
+    if (queue)
+    {
+        cl_int error = clFinish(queue);
+        if (error != CL_SUCCESS) vlog_error("clFinish failed: %d\n", error);
+    }
+
+    // Release OpenCL objects before freeing host backing memory
+    // (CL_MEM_USE_HOST_PTR requires host memory to outlive cl_mem).
+    inBuffer.reset();
+    inBuffer2.reset();
+    inBuffer3.reset();
+    for (int j = 0; j < VECTOR_SIZE_COUNT; ++j)
+    {
+        outBuffer[j].reset();
+        outBuffer2[j].reset();
+    }
+    queue.reset();
+
+    align_free(in);
+    align_free(in2);
+    align_free(in3);
+    align_free(out_ref);
+    align_free(out_ref2);
+    for (int j = 0; j < VECTOR_SIZE_COUNT; ++j)
+    {
+        align_free(out[j]);
+        align_free(out2[j]);
+    }
+}
+
+namespace {
+
+class MathResourcesPool {
+public:
+    void Init(cl_context ctx, cl_device_id dev, cl_device_type type,
+              cl_uint alignment)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        context = ctx;
+        device = dev;
+        deviceType = type;
+        minAlignment = alignment;
+    }
+
+    std::unique_ptr<MathResources> Acquire()
+    {
+        cl_context ctx = nullptr;
+        cl_device_id dev = nullptr;
+        cl_device_type type = 0;
+        cl_uint alignment = 0;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!pool.empty())
+            {
+                std::unique_ptr<MathResources> res = std::move(pool.front());
+                pool.pop();
+                return res;
+            }
+            ctx = context;
+            dev = device;
+            type = deviceType;
+            alignment = minAlignment;
+        }
+
+        if (!ctx || !dev)
+        {
+            vlog_error("MathResourcesPool is not initialized.\n");
+            return nullptr;
+        }
+
+        auto res = std::make_unique<MathResources>();
+
+        res->in = align_malloc(BUFFER_SIZE, alignment);
+        if (NULL == res->in)
+        {
+            vlog_error("align_malloc failed for in buffer.\n");
+            return nullptr;
+        }
+        res->in2 = align_malloc(BUFFER_SIZE, alignment);
+        if (NULL == res->in2)
+        {
+            vlog_error("align_malloc failed for in2 buffer.\n");
+            return nullptr;
+        }
+        res->in3 = align_malloc(BUFFER_SIZE, alignment);
+        if (NULL == res->in3)
+        {
+            vlog_error("align_malloc failed for in3 buffer.\n");
+            return nullptr;
+        }
+        res->out_ref = align_malloc(BUFFER_SIZE, alignment);
+        if (NULL == res->out_ref)
+        {
+            vlog_error("align_malloc failed for out_ref buffer.\n");
+            return nullptr;
+        }
+        res->out_ref2 = align_malloc(BUFFER_SIZE, alignment);
+        if (NULL == res->out_ref2)
+        {
+            vlog_error("align_malloc failed for out_ref2 buffer.\n");
+            return nullptr;
+        }
+
+        for (uint32_t j = gMinVectorSizeIndex; j < gMaxVectorSizeIndex; ++j)
+        {
+            res->out[j] = align_malloc(BUFFER_SIZE, alignment);
+            if (NULL == res->out[j])
+            {
+                vlog_error("align_malloc failed for out[%u] buffer.\n", j);
+                return nullptr;
+            }
+            res->out2[j] = align_malloc(BUFFER_SIZE, alignment);
+            if (NULL == res->out2[j])
+            {
+                vlog_error("align_malloc failed for out2[%u] buffer.\n", j);
+                return nullptr;
+            }
+        }
+
+        cl_int error = CL_SUCCESS;
+        cl_mem_flags device_flags = CL_MEM_READ_ONLY;
+        // save a copy on the host device to make this go faster
+        if (CL_DEVICE_TYPE_CPU == type)
+            device_flags |= CL_MEM_USE_HOST_PTR;
+        else
+            device_flags |= CL_MEM_COPY_HOST_PTR;
+
+        res->inBuffer =
+            clCreateBuffer(ctx, device_flags, BUFFER_SIZE, res->in, &error);
+        if (!res->inBuffer || error != CL_SUCCESS)
+        {
+            vlog_error("clCreateBuffer1 failed for input (%d)\n", error);
+            return nullptr;
+        }
+
+        res->inBuffer2 =
+            clCreateBuffer(ctx, device_flags, BUFFER_SIZE, res->in2, &error);
+        if (!res->inBuffer2 || error != CL_SUCCESS)
+        {
+            vlog_error("clCreateBuffer2 failed for input (%d)\n", error);
+            return nullptr;
+        }
+
+        res->inBuffer3 =
+            clCreateBuffer(ctx, device_flags, BUFFER_SIZE, res->in3, &error);
+        if (!res->inBuffer3 || error != CL_SUCCESS)
+        {
+            vlog_error("clCreateBuffer3 failed for input (%d)\n", error);
+            return nullptr;
+        }
+
+        device_flags = CL_MEM_READ_WRITE;
+        if (CL_DEVICE_TYPE_CPU == type)
+            device_flags |= CL_MEM_USE_HOST_PTR;
+        else
+            device_flags |= CL_MEM_COPY_HOST_PTR;
+
+        for (uint32_t j = gMinVectorSizeIndex; j < gMaxVectorSizeIndex; ++j)
+        {
+            res->outBuffer[j] = clCreateBuffer(ctx, device_flags, BUFFER_SIZE,
+                                               res->out[j], &error);
+            if (!res->outBuffer[j] || error != CL_SUCCESS)
+            {
+                vlog_error("clCreateBuffer failed for output (%d)\n", error);
+                return nullptr;
+            }
+            res->outBuffer2[j] = clCreateBuffer(ctx, device_flags, BUFFER_SIZE,
+                                                res->out2[j], &error);
+            if (!res->outBuffer2[j] || error != CL_SUCCESS)
+            {
+                vlog_error("clCreateBuffer2 failed for output (%d)\n", error);
+                return nullptr;
+            }
+        }
+
+        res->queue = clCreateCommandQueue(ctx, dev, 0, &error);
+        if (!res->queue || error != CL_SUCCESS)
+        {
+            vlog_error("clCreateCommandQueue failed. (%d)\n", error);
+            return nullptr;
+        }
+
+        return res;
+    }
+
+    void Release(std::unique_ptr<MathResources> res)
+    {
+        if (!res) return;
+        if (res->queue)
+        {
+            cl_int error = clFinish(res->queue);
+            if (error != CL_SUCCESS) vlog_error("clFinish failed: %d\n", error);
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        pool.push(std::move(res));
+    }
+
+    void ReleaseAll()
+    {
+        std::queue<std::unique_ptr<MathResources>> toRelease;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            toRelease.swap(pool);
+        }
+    }
+
+private:
+    std::mutex mutex;
+    std::queue<std::unique_ptr<MathResources>> pool;
+    cl_context context = nullptr;
+    cl_device_id device = nullptr;
+    cl_device_type deviceType = 0;
+    cl_uint minAlignment = 0;
+};
+
+struct MathJob
+{
+    TPFuncPtr func;
+    void *userInfo;
+    MathResources *res;
+};
+
+struct ScopedThreadResources
+{
+    MathResources *prev;
+
+    explicit ScopedThreadResources(MathResources *res): prev(gThreadResources)
+    {
+        gThreadResources = res;
+    }
+    ~ScopedThreadResources() { gThreadResources = prev; }
+
+    ScopedThreadResources(const ScopedThreadResources &) = delete;
+    ScopedThreadResources &operator=(const ScopedThreadResources &) = delete;
+};
+
+cl_int MathJobTrampoline(cl_uint job_id, cl_uint thread_id, void *data)
+{
+    const MathJob *job = static_cast<const MathJob *>(data);
+    ScopedThreadResources scope(job->res);
+    return job->func(job_id, thread_id, job->userInfo);
+}
+
+MathResourcesPool gResourcesPool;
+
+} // anonymous namespace
+
+ResourceGuard::ResourceGuard()
+    : res(gResourcesPool.Acquire()), prev(gThreadResources)
+{
+    if (res) gThreadResources = res.get();
+}
+
+ResourceGuard::~ResourceGuard()
+{
+    gThreadResources = prev;
+    if (res) gResourcesPool.Release(std::move(res));
+}
+
+cl_int MathThreadPool_Do(TPFuncPtr func_ptr, cl_uint count, void *userInfo,
+                         MathResources *res)
+{
+    MathJob job = { func_ptr, userInfo, res };
+    return (ThreadPool_Do)(MathJobTrampoline, count, &job);
+}
 cl_device_fp_config gFloatCapabilities = 0;
 int gWimpyReductionFactor = 32;
 int gVerboseBruteForce = 0;
@@ -114,7 +376,6 @@ static test_status ParseArgs(int &argc, const char *argv[],
                              std::vector<std::string> &removed_args,
                              std::string &help);
 static test_status InitCL(cl_device_id device);
-static void ReleaseCL(void);
 static int InitILogbConstants(void);
 static int IsTininessDetectedBeforeRounding(void);
 static int
@@ -174,6 +435,15 @@ static int doTest(const char *name)
         }
     }
     {
+        ResourceGuard guard;
+        if (!guard)
+        {
+            if (gStopOnError) gSkipRestOfTests = true;
+            return TEST_FAIL;
+        }
+
+        MTdataHolder d(gRandomSeed);
+
         if (0 == strcmp("ilogb", func_data->name))
         {
             InitILogbConstants();
@@ -183,13 +453,20 @@ static int doTest(const char *name)
         {
             if (get_device_cl_version(gDevice) > Version(1, 2))
             {
-                gTestCount++;
-                vlog("%3d: ", gTestCount);
+                int testCount;
+                {
+                    std::lock_guard<std::mutex> lock(gStatsMutex);
+                    testCount = ++gTestCount;
+                }
+                vlog("%3d: ", testCount);
                 // Test with relaxed requirements here.
-                if (func_data->vtbl_ptr->TestFunc(func_data, gMTdata,
+                if (func_data->vtbl_ptr->TestFunc(func_data, d,
                                                   true /* relaxed mode */))
                 {
-                    gFailCount++;
+                    {
+                        std::lock_guard<std::mutex> lock(gStatsMutex);
+                        gFailCount++;
+                    }
                     error++;
                     if (gStopOnError)
                     {
@@ -207,13 +484,20 @@ static int doTest(const char *name)
 
         if (gTestFloat)
         {
-            gTestCount++;
-            vlog("%3d: ", gTestCount);
+            int testCount;
+            {
+                std::lock_guard<std::mutex> lock(gStatsMutex);
+                testCount = ++gTestCount;
+            }
+            vlog("%3d: ", testCount);
             // Don't test with relaxed requirements.
-            if (func_data->vtbl_ptr->TestFunc(func_data, gMTdata,
+            if (func_data->vtbl_ptr->TestFunc(func_data, d,
                                               false /* relaxed mode */))
             {
-                gFailCount++;
+                {
+                    std::lock_guard<std::mutex> lock(gStatsMutex);
+                    gFailCount++;
+                }
                 error++;
                 if (gStopOnError)
                 {
@@ -226,13 +510,20 @@ static int doTest(const char *name)
         if (gHasDouble && NULL != func_data->vtbl_ptr->DoubleTestFunc
             && NULL != func_data->dfunc.p)
         {
-            gTestCount++;
-            vlog("%3d: ", gTestCount);
+            int testCount;
+            {
+                std::lock_guard<std::mutex> lock(gStatsMutex);
+                testCount = ++gTestCount;
+            }
+            vlog("%3d: ", testCount);
             // Don't test with relaxed requirements.
-            if (func_data->vtbl_ptr->DoubleTestFunc(func_data, gMTdata,
+            if (func_data->vtbl_ptr->DoubleTestFunc(func_data, d,
                                                     false /* relaxed mode*/))
             {
-                gFailCount++;
+                {
+                    std::lock_guard<std::mutex> lock(gStatsMutex);
+                    gFailCount++;
+                }
                 error++;
                 if (gStopOnError)
                 {
@@ -244,12 +535,19 @@ static int doTest(const char *name)
 
         if (gHasHalf && NULL != func_data->vtbl_ptr->HalfTestFunc)
         {
-            gTestCount++;
-            vlog("%3d: ", gTestCount);
-            if (func_data->vtbl_ptr->HalfTestFunc(func_data, gMTdata,
+            int testCount;
+            {
+                std::lock_guard<std::mutex> lock(gStatsMutex);
+                testCount = ++gTestCount;
+            }
+            vlog("%3d: ", testCount);
+            if (func_data->vtbl_ptr->HalfTestFunc(func_data, d,
                                                   false /* relaxed mode*/))
             {
-                gFailCount++;
+                {
+                    std::lock_guard<std::mutex> lock(gStatsMutex);
+                    gFailCount++;
+                }
                 error++;
                 if (gStopOnError)
                 {
@@ -384,13 +682,12 @@ int main(int argc, const char *argv[])
 
     RestoreFPState(&oldMode);
 
-    if (gQueue)
+    gResourcesPool.ReleaseAll();
+    if (gContext)
     {
-        int error_code = clFinish(gQueue);
-        if (error_code) vlog_error("clFinish failed:%d\n", error_code);
+        clReleaseContext(gContext);
+        gContext = NULL;
     }
-
-    ReleaseCL();
 
     return ret;
 }
@@ -523,8 +820,6 @@ static test_status ParseArgs(int &argc, const char *argv[],
         }
     }
     update_argc_argv_from_args_list(argList, argc, argv);
-
-    gMTdata = MTdataHolder(gRandomSeed);
 
     return TEST_PASS;
 }
@@ -693,14 +988,6 @@ test_status InitCL(cl_device_id device)
         return TEST_FAIL;
     }
 
-    gQueue = clCreateCommandQueue(gContext, gDevice, 0, &error);
-    if (NULL == gQueue || error)
-    {
-        vlog_error("clCreateCommandQueue failed. (%d)\n", error);
-        return TEST_FAIL;
-    }
-
-    // Allocate buffers
     cl_uint min_alignment = 0;
     error = clGetDeviceInfo(gDevice, CL_DEVICE_MEM_BASE_ADDR_ALIGN,
                             sizeof(cl_uint), (void *)&min_alignment, NULL);
@@ -711,91 +998,20 @@ test_status InitCL(cl_device_id device)
     }
     min_alignment >>= 3; // convert bits to bytes
 
-    gIn = align_malloc(BUFFER_SIZE, min_alignment);
-    if (NULL == gIn) return TEST_FAIL;
-    gIn2 = align_malloc(BUFFER_SIZE, min_alignment);
-    if (NULL == gIn2) return TEST_FAIL;
-    gIn3 = align_malloc(BUFFER_SIZE, min_alignment);
-    if (NULL == gIn3) return TEST_FAIL;
-    gOut_Ref = align_malloc(BUFFER_SIZE, min_alignment);
-    if (NULL == gOut_Ref) return TEST_FAIL;
-    gOut_Ref2 = align_malloc(BUFFER_SIZE, min_alignment);
-    if (NULL == gOut_Ref2) return TEST_FAIL;
+    gResourcesPool.Init(gContext, gDevice, device_type, min_alignment);
 
-    for (i = gMinVectorSizeIndex; i < gMaxVectorSizeIndex; i++)
     {
-        gOut[i] = align_malloc(BUFFER_SIZE, min_alignment);
-        if (NULL == gOut[i]) return TEST_FAIL;
-        gOut2[i] = align_malloc(BUFFER_SIZE, min_alignment);
-        if (NULL == gOut2[i]) return TEST_FAIL;
-    }
-
-    cl_mem_flags device_flags = CL_MEM_READ_ONLY;
-    // save a copy on the host device to make this go faster
-    if (CL_DEVICE_TYPE_CPU == device_type)
-        device_flags |= CL_MEM_USE_HOST_PTR;
-    else
-        device_flags |= CL_MEM_COPY_HOST_PTR;
-
-    // setup input buffers
-    gInBuffer =
-        clCreateBuffer(gContext, device_flags, BUFFER_SIZE, gIn, &error);
-    if (gInBuffer == NULL || error)
-    {
-        vlog_error("clCreateBuffer1 failed for input (%d)\n", error);
-        return TEST_FAIL;
-    }
-
-    gInBuffer2 =
-        clCreateBuffer(gContext, device_flags, BUFFER_SIZE, gIn2, &error);
-    if (gInBuffer2 == NULL || error)
-    {
-        vlog_error("clCreateBuffer2 failed for input (%d)\n", error);
-        return TEST_FAIL;
-    }
-
-    gInBuffer3 =
-        clCreateBuffer(gContext, device_flags, BUFFER_SIZE, gIn3, &error);
-    if (gInBuffer3 == NULL || error)
-    {
-        vlog_error("clCreateBuffer3 failed for input (%d)\n", error);
-        return TEST_FAIL;
-    }
-
-
-    // setup output buffers
-    device_flags = CL_MEM_READ_WRITE;
-    // save a copy on the host device to make this go faster
-    if (CL_DEVICE_TYPE_CPU == device_type)
-        device_flags |= CL_MEM_USE_HOST_PTR;
-    else
-        device_flags |= CL_MEM_COPY_HOST_PTR;
-    for (i = gMinVectorSizeIndex; i < gMaxVectorSizeIndex; i++)
-    {
-        gOutBuffer[i] = clCreateBuffer(gContext, device_flags, BUFFER_SIZE,
-                                       gOut[i], &error);
-        if (gOutBuffer[i] == NULL || error)
+        ResourceGuard guard;
+        if (!guard) return TEST_FAIL;
+        // we are embedded, check current rounding mode
+        if (gIsEmbedded)
         {
-            vlog_error("clCreateBuffer failed for output (%d)\n", error);
-            return TEST_FAIL;
+            gIsInRTZMode = IsInRTZMode();
         }
-        gOutBuffer2[i] = clCreateBuffer(gContext, device_flags, BUFFER_SIZE,
-                                        gOut2[i], &error);
-        if (gOutBuffer2[i] == NULL || error)
-        {
-            vlog_error("clCreateBuffer2 failed for output (%d)\n", error);
-            return TEST_FAIL;
-        }
-    }
 
-    // we are embedded, check current rounding mode
-    if (gIsEmbedded)
-    {
-        gIsInRTZMode = IsInRTZMode();
+        // Check tininess detection
+        IsTininessDetectedBeforeRounding();
     }
-
-    // Check tininess detection
-    IsTininessDetectedBeforeRounding();
 
     cl_platform_id platform;
     int err = clGetDeviceInfo(gDevice, CL_DEVICE_PLATFORM, sizeof(platform),
@@ -885,33 +1101,6 @@ test_status InitCL(cl_device_id device)
     initInputCount(gWimpyReductionFactor);
 
     return TEST_PASS;
-}
-
-static void ReleaseCL(void)
-{
-    uint32_t i;
-    clReleaseMemObject(gInBuffer);
-    clReleaseMemObject(gInBuffer2);
-    clReleaseMemObject(gInBuffer3);
-    for (i = gMinVectorSizeIndex; i < gMaxVectorSizeIndex; i++)
-    {
-        clReleaseMemObject(gOutBuffer[i]);
-        clReleaseMemObject(gOutBuffer2[i]);
-    }
-    clReleaseCommandQueue(gQueue);
-    clReleaseContext(gContext);
-
-    align_free(gIn);
-    align_free(gIn2);
-    align_free(gIn3);
-    align_free(gOut_Ref);
-    align_free(gOut_Ref2);
-
-    for (i = gMinVectorSizeIndex; i < gMaxVectorSizeIndex; i++)
-    {
-        align_free(gOut[i]);
-        align_free(gOut2[i]);
-    }
 }
 
 int InitILogbConstants(void)
