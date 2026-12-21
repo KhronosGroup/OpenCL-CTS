@@ -128,8 +128,11 @@ int test_read_image_1D(cl_context context, cl_command_queue queue,
     // Verify scanline by scanline, since the pitches are different
       char *sourcePtr = (char*)imageValues + imgValMipLevelOffset;
     char *destPtr = resultValues;
+    image_descriptor lodImageInfo = *imageInfo;
+    lodImageInfo.width = width_lod;
 
-    if( memcmp( sourcePtr, destPtr, scanlineSize ) != 0 )
+    if (memcmp(sourcePtr, destPtr, scanlineSize) != 0
+        && compare_scanlines(&lodImageInfo, sourcePtr, destPtr) < width_lod)
     {
         log_error( "ERROR: Scanline did not verify for image size %d pitch %d (extra %d bytes)\n", (int)width_lod, (int)row_pitch_lod, (int)row_pitch_lod - (int)width_lod * (int)get_pixel_size( imageInfo->format ) );
 

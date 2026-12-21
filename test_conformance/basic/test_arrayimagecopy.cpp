@@ -109,15 +109,27 @@ static int test_arrayimagecopy_single_format(
     err = clReleaseEvent(copyevent);
     test_error(err, "clReleaseEvent failed");
 
-    if (memcmp(bufptr.get(), imgptr.get(), buffer_size) != 0)
+    image_descriptor compareImageInfo = { 0 };
+    compareImageInfo.format = format;
+    compareImageInfo.width = buffer_size / elem_size;
+    if (memcmp(bufptr.get(), imgptr.get(), buffer_size) != 0
+        && compare_scanlines(&compareImageInfo,
+                             reinterpret_cast<const char *>(bufptr.get()),
+                             reinterpret_cast<const char *>(imgptr.get()))
+            < compareImageInfo.width)
     {
         log_error("ERROR: Results did not validate!\n");
         auto inchar = static_cast<unsigned char *>(bufptr.get());
         auto outchar = static_cast<unsigned char *>(imgptr.get());
+        image_descriptor pixelInfo = compareImageInfo;
+        pixelInfo.width = 1;
         int failuresPrinted = 0;
         for (int i = 0; i < (int)buffer_size; i += (int)elem_size)
         {
-            if (memcmp(&inchar[i], &outchar[i], elem_size) != 0)
+            if (compare_scanlines(&pixelInfo,
+                                  reinterpret_cast<const char *>(&inchar[i]),
+                                  reinterpret_cast<const char *>(&outchar[i]))
+                < 1)
             {
                 log_error("%d(0x%x) -> actual [", i, i);
                 for (int j = 0; j < (int)elem_size; j++)

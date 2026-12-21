@@ -383,6 +383,8 @@ struct EnqueueMapImageTest
                            max_image_data_size);
 
                     const size_t pixel_size = get_pixel_size(&fmt);
+                    const size_t active_pixel_size =
+                        get_active_pixel_size(&fmt);
 
                     size_t img_region[3] = { 1, 1, 1 };
                     error = create_image_type(
@@ -404,7 +406,8 @@ struct EnqueueMapImageTest
                     }
 
                     error = run_tests_for_image_type(
-                        img_region, pixel_size, image_type, is_immutable_image);
+                        img_region, pixel_size, active_pixel_size, image_type,
+                        is_immutable_image);
                     test_error(error, "run_tests_for_image_type failed");
 
                     // Final validation: read actual values of buffer and
@@ -420,7 +423,8 @@ struct EnqueueMapImageTest
                         continue;
                     }
 
-                    error = verify_test_results(img_region, pixel_size);
+                    error = verify_test_results(img_region, pixel_size,
+                                                active_pixel_size);
                     test_error(error, "verify_test_results failed");
                 }
             }
@@ -431,6 +435,7 @@ struct EnqueueMapImageTest
 
     cl_int run_tests_for_image_type(const size_t *img_region,
                                     const size_t pixel_size,
+                                    const size_t active_pixel_size,
                                     const cl_mem_object_type &image_type,
                                     const bool is_immutable_image)
     {
@@ -487,8 +492,9 @@ struct EnqueueMapImageTest
 
                         for (size_t i = 0; i < pixel_size; i++)
                         {
-                            if (pixel[i]
-                                != referenceData[ref_loc * pixel_size + i])
+                            if (i < active_pixel_size
+                                && pixel[i]
+                                    != referenceData[ref_loc * pixel_size + i])
                             {
                                 log_error(
                                     "ERROR: Sample %d (coord "
@@ -512,7 +518,8 @@ struct EnqueueMapImageTest
     }
 
     cl_int verify_test_results(const size_t *img_region,
-                               const size_t pixel_size)
+                               const size_t pixel_size,
+                               const size_t active_pixel_size)
     {
         for (size_t z = 0; z < img_region[2]; z++)
         {
@@ -522,7 +529,7 @@ struct EnqueueMapImageTest
                 {
                     size_t loc = (z * img_region[0] * img_region[1]
                                   + y * img_region[0] + x);
-                    for (size_t i = 0; i < pixel_size; i++)
+                    for (size_t i = 0; i < active_pixel_size; i++)
                     {
                         if (referenceData[loc * pixel_size + i]
                             != finalData[loc * pixel_size + i])

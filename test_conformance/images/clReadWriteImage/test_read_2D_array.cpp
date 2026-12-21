@@ -133,12 +133,16 @@ int test_read_image_2D_array(cl_context context, cl_command_queue queue,
         // Verify scanline by scanline, since the pitches are different
         char *sourcePtr = (char *)imageValues + imgValMipLevelOffset;
         char *destPtr = resultValues;
+        image_descriptor lodImageInfo = *imageInfo;
+        lodImageInfo.width = width_lod;
 
         for( size_t z = 0; z < imageInfo->arraySize; z++ )
         {
             for( size_t y = 0; y < height_lod; y++ )
             {
-                if( memcmp( sourcePtr, destPtr, scanlineSize ) != 0 )
+                if (memcmp(sourcePtr, destPtr, scanlineSize) != 0
+                    && compare_scanlines(&lodImageInfo, sourcePtr, destPtr)
+                        < width_lod)
                 {
                     log_error( "ERROR: Scanline %d,%d did not verify for image size %d,%d,%d pitch %d,%d\n", (int)y, (int)z, (int)width_lod, (int)height_lod, (int)imageInfo->arraySize, (int)row_pitch_lod, (int)slice_pitch_lod );
                     return -1;

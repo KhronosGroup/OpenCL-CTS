@@ -128,10 +128,14 @@ int test_read_image_2D(cl_context context, cl_command_queue queue,
         // Verify scanline by scanline, since the pitches are different
         char *sourcePtr = (char *)imageValues + imgValMipLevelOffset;
         char *destPtr = resultValues;
+        image_descriptor lodImageInfo = *imageInfo;
+        lodImageInfo.width = width_lod;
 
         for( size_t y = 0; y < height_lod; y++ )
         {
-            if( memcmp( sourcePtr, destPtr, scanlineSize ) != 0 )
+            if (memcmp(sourcePtr, destPtr, scanlineSize) != 0
+                && compare_scanlines(&lodImageInfo, sourcePtr, destPtr)
+                    < width_lod)
             {
                 if (ctx.testMipmaps)
                 {

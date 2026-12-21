@@ -96,7 +96,8 @@ int test_read_image_1D_buffer(cl_context context, cl_command_queue queue,
     char *sourcePtr = (char *)imageValues + imgValMipLevelOffset;
     char *destPtr = resultValues;
 
-    if (memcmp(sourcePtr, destPtr, scanlineSize) != 0)
+    if (memcmp(sourcePtr, destPtr, scanlineSize) != 0
+        && compare_scanlines(imageInfo, sourcePtr, destPtr) < imageInfo->width)
     {
         log_error("ERROR: Scanline did not verify for image size %d pitch "
                   "%d (extra %d bytes)\n",

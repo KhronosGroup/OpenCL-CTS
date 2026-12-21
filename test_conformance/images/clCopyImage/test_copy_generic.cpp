@@ -225,10 +225,13 @@ int test_copy_image_generic(copy_image_env_t &env,
     size_t scanlineSize = dstImageInfo->width * get_pixel_size( dstImageInfo->format );
     size_t rowPitch = dstImageInfo->rowPitch;
     size_t slicePitch = dstImageInfo->slicePitch;
+    size_t dst_width_lod = dstImageInfo->width;
     size_t dst_height_lod = dstImageInfo->height;
     if (env.ctx.testMipmaps)
     {
-        size_t dst_width_lod = (dstImageInfo->width >> dst_lod)?(dstImageInfo->width >> dst_lod) : 1;
+        dst_width_lod = (dstImageInfo->width >> dst_lod)
+            ? (dstImageInfo->width >> dst_lod)
+            : 1;
         dst_height_lod = (dstImageInfo->height >> dst_lod)?(dstImageInfo->height >> dst_lod) : 1;
         scanlineSize = dst_width_lod * get_pixel_size(dstImageInfo->format);
         rowPitch = scanlineSize;
@@ -295,14 +298,18 @@ int test_copy_image_generic(copy_image_env_t &env,
             {
                 // Find the first differing pixel
                 size_t pixel_size = get_pixel_size( dstImageInfo->format );
+                image_descriptor lodImageInfo = *dstImageInfo;
+                lodImageInfo.width = dst_width_lod;
+                lodImageInfo.height = dst_height_lod;
+                lodImageInfo.rowPitch = rowPitch;
                 size_t where =
-                    compare_scanlines(dstImageInfo, sourcePtr, destPtr);
+                    compare_scanlines(&lodImageInfo, sourcePtr, destPtr);
 
-                if (where < dstImageInfo->width)
+                if (where < dst_width_lod)
                 {
                     print_first_pixel_difference_error(
                         where, sourcePtr + pixel_size * where,
-                        destPtr + pixel_size * where, dstImageInfo, y,
+                        destPtr + pixel_size * where, &lodImageInfo, y,
                         dstImageInfo->depth);
                     cl_int cleanup_error = cleanup_mapped_image(
                         env.queue, buffers.dstImage, mapped);

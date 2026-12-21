@@ -126,10 +126,14 @@ int test_read_image_1D_array(cl_context context, cl_command_queue queue,
         // Verify scanline by scanline, since the pitches are different
         char *sourcePtr = (char *)imageValues + imgValMipLevelOffset;
         char *destPtr = resultValues;
+        image_descriptor lodImageInfo = *imageInfo;
+        lodImageInfo.width = width_lod;
 
         for( size_t y = 0; y < imageInfo->arraySize; y++ )
         {
-            if( memcmp( sourcePtr, destPtr, scanlineSize ) != 0 )
+            if (memcmp(sourcePtr, destPtr, scanlineSize) != 0
+                && compare_scanlines(&lodImageInfo, sourcePtr, destPtr)
+                    < width_lod)
             {
                 log_error( "ERROR: Image array index %d did not verify for image size %d,%d pitch %d (extra %d bytes)\n", (int)y, (int)width_lod, (int)imageInfo->arraySize, (int)row_pitch_lod, (int)row_pitch_lod - (int)width_lod * (int)get_pixel_size( imageInfo->format ) );
 
