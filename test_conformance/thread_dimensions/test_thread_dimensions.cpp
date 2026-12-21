@@ -505,7 +505,7 @@ int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
 
 int test_thread_dimensions(cl_device_id device, cl_context context,
                            cl_command_queue queue, cl_uint dimensions,
-                           cl_uint min_dim, cl_uint max_dim, cl_uint quick_test,
+                           cl_uint min_dim, cl_uint max_dim,
                            cl_uint size_increase_per_iteration,
                            int explicit_local)
 {
@@ -525,12 +525,6 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
     cl_uint max_x_size = 1, min_x_size = 1, max_y_size = 1, min_y_size = 1,
             max_z_size = 1, min_z_size = 1;
 
-    if (gWimpyMode && !quick_test)
-    {
-        log_info("Wimpy mode enabled, skipping test\n");
-        return 0;
-    }
-
     // Unconditionally test larger sizes for CL 1.1
     log_info("Testing large global dimensions.\n");
     limit_size = 0;
@@ -544,8 +538,8 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
         use_atomics = 0;
     }
 
-    if (quick_test)
-        log_info("WARNING: Running quick test. This will only test the base "
+    if (gWimpyMode)
+        log_info("WARNING: Running in wimpy mode. This will only test the base "
                  "dimensions (power of two) and base-1 with all local threads "
                  "fixed in one dim.\n");
 
@@ -753,9 +747,9 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                                          dim_str, final_x_size, final_y_size,
                                          final_z_size, dimensions));
                     }
-                    else if (quick_test)
+                    else if (gWimpyMode)
                     {
-                        // If we are in quick mode just do 1 run with x-1, y-1,
+                        // If we are in wimpy mode just do 1 run with x-1, y-1,
                         // and z-1.
                         if (sub_test > 1) break;
                         final_x_size--;
@@ -963,8 +957,8 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                         }
 
                         // Put all the threads in one dimension to speed up the
-                        // test in quick mode.
-                        if (quick_test)
+                        // test in wimpy mode.
+                        if (gWimpyMode)
                         {
                             local_y_size = 1;
                             local_z_size = 1;
@@ -1090,8 +1084,8 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                         previous_local_y_size = local_y_size;
                         previous_local_z_size = local_z_size;
 
-                        // Only test one config in quick mode.
-                        if (quick_test) break;
+                        // Only test one config in wimpy mode.
+                        if (gWimpyMode) break;
                     } // local_test size
                 } // sub_test
                   // Increment the x_size
@@ -1119,92 +1113,45 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
     return errors;
 }
 
-#define QUICK 1
-#define FULL 0
-
-REGISTER_TEST(quick_1d_explicit_local)
+REGISTER_TEST(1d_explicit_local)
 {
     return test_thread_dimensions(
         device, context, queue, 1, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 * 512, QUICK, 4, 1);
+        maxThreadDimension ? maxThreadDimension : 65536 * 512, 4, 1);
 }
 
-REGISTER_TEST(quick_2d_explicit_local)
+REGISTER_TEST(2d_explicit_local)
 {
     return test_thread_dimensions(
         device, context, queue, 2, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 / 4, QUICK, 16, 1);
+        maxThreadDimension ? maxThreadDimension : 65536 / 4, 16, 1);
 }
 
-REGISTER_TEST(quick_3d_explicit_local)
+REGISTER_TEST(3d_explicit_local)
 {
     return test_thread_dimensions(
         device, context, queue, 3, 1,
-        maxThreadDimension ? maxThreadDimension : 1024, QUICK, 32, 1);
+        maxThreadDimension ? maxThreadDimension : 1024, 32, 1);
 }
 
 
-REGISTER_TEST(quick_1d_implicit_local)
+REGISTER_TEST(1d_implicit_local)
 {
     return test_thread_dimensions(
         device, context, queue, 1, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 * 256, QUICK, 4, 0);
+        maxThreadDimension ? maxThreadDimension : 65536 * 256, 4, 0);
 }
 
-REGISTER_TEST(quick_2d_implicit_local)
+REGISTER_TEST(2d_implicit_local)
 {
     return test_thread_dimensions(
         device, context, queue, 2, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 / 4, QUICK, 16, 0);
+        maxThreadDimension ? maxThreadDimension : 65536 / 4, 16, 0);
 }
 
-REGISTER_TEST(quick_3d_implicit_local)
+REGISTER_TEST(3d_implicit_local)
 {
     return test_thread_dimensions(
         device, context, queue, 3, 1,
-        maxThreadDimension ? maxThreadDimension : 1024, QUICK, 32, 0);
-}
-
-
-REGISTER_TEST(full_1d_explicit_local)
-{
-    return test_thread_dimensions(
-        device, context, queue, 1, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 * 512, FULL, 4, 1);
-}
-
-REGISTER_TEST(full_2d_explicit_local)
-{
-    return test_thread_dimensions(
-        device, context, queue, 2, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 / 4, FULL, 16, 1);
-}
-
-REGISTER_TEST(full_3d_explicit_local)
-{
-    return test_thread_dimensions(
-        device, context, queue, 3, 1,
-        maxThreadDimension ? maxThreadDimension : 1024, FULL, 32, 1);
-}
-
-
-REGISTER_TEST(full_1d_implicit_local)
-{
-    return test_thread_dimensions(
-        device, context, queue, 1, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 * 256, FULL, 4, 0);
-}
-
-REGISTER_TEST(full_2d_implicit_local)
-{
-    return test_thread_dimensions(
-        device, context, queue, 2, 1,
-        maxThreadDimension ? maxThreadDimension : 65536 / 4, FULL, 16, 0);
-}
-
-REGISTER_TEST(full_3d_implicit_local)
-{
-    return test_thread_dimensions(
-        device, context, queue, 3, 1,
-        maxThreadDimension ? maxThreadDimension : 1024, FULL, 32, 0);
+        maxThreadDimension ? maxThreadDimension : 1024, 32, 0);
 }

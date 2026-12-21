@@ -24,7 +24,7 @@ Relationals,relationals/test_relationals --compilation-mode binary --compilation
 # #########################################
 # General operation
 # #########################################
-Thread Dimensions,thread_dimensions/test_thread_dimensions full* --compilation-mode binary --compilation-cache-path .
+Thread Dimensions,thread_dimensions/test_thread_dimensions --compilation-mode binary --compilation-cache-path .
 Multiple Device/Context,multiple_device_context/test_multiples --compilation-mode binary --compilation-cache-path .
 Atomics,atomics/test_atomics --compilation-mode binary --compilation-cache-path .
 Profiling,profiling/test_profiling --compilation-mode binary --compilation-cache-path .

@@ -24,7 +24,7 @@ Relationals,relationals/test_relationals --compilation-mode spir-v --compilation
 # #########################################
 # General operation
 # #########################################
-Thread Dimensions,thread_dimensions/test_thread_dimensions full* --compilation-mode spir-v --compilation-cache-path .
+Thread Dimensions,thread_dimensions/test_thread_dimensions --compilation-mode spir-v --compilation-cache-path .
 Multiple Device/Context,multiple_device_context/test_multiples --compilation-mode spir-v --compilation-cache-path .
 Atomics,atomics/test_atomics --compilation-mode spir-v --compilation-cache-path .
 Profiling,profiling/test_profiling --compilation-mode spir-v --compilation-cache-path .
