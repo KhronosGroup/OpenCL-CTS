@@ -17,6 +17,8 @@
 #include "harness/typeWrappers.h"
 #include "harness/testHarness.h"
 
+#include <algorithm>
+
 
 #define TEST_MEM_OBJECT_PARAM(mem, paramName, val, expected, name, type, cast) \
     error = clGetMemObjectInfo(mem, paramName, sizeof(val), &val, &size);      \
@@ -513,8 +515,45 @@ int test_get_image_info(cl_device_id device, cl_context context,
     imageInfo.buffer = NULL;
 #endif
 
+    int supports_3D_image_writes = 0;
+    if (type == CL_MEM_OBJECT_IMAGE3D)
+    {
+        error = checkFor3DImageSupport(device);
+        if (error == CL_IMAGE_FORMAT_NOT_SUPPORTED)
+        {
+            log_info("Device doesn't support 3D images. Skipping test.\n");
+            return TEST_SKIPPED_ITSELF;
+        }
+        test_error(error, "Unable to check 3D image support");
+        supports_3D_image_writes =
+            is_extension_available(device, "cl_khr_3d_image_writes");
+    }
+
+    size_t max_array_size = 0;
+    cl_ulong max_mem_alloc_size = 0;
+    if (type == CL_MEM_OBJECT_IMAGE1D_ARRAY
+        || type == CL_MEM_OBJECT_IMAGE2D_ARRAY)
+    {
+        error = clGetDeviceInfo(device, CL_DEVICE_IMAGE_MAX_ARRAY_SIZE,
+                                sizeof(max_array_size), &max_array_size, NULL);
+        test_error(error, "Unable to get CL_DEVICE_IMAGE_MAX_ARRAY_SIZE");
+    }
+    if (type == CL_MEM_OBJECT_IMAGE2D_ARRAY)
+    {
+        error = clGetDeviceInfo(device, CL_DEVICE_MAX_MEM_ALLOC_SIZE,
+                                sizeof(max_mem_alloc_size), &max_mem_alloc_size,
+                                NULL);
+        test_error(error, "Unable to get CL_DEVICE_MAX_MEM_ALLOC_SIZE");
+    }
+
     for ( unsigned int i = 0; i < sizeof(imageFlags) / sizeof(cl_mem_flags); ++i )
     {
+        if (type == CL_MEM_OBJECT_IMAGE3D && !supports_3D_image_writes
+            && (imageFlags[i] & (CL_MEM_READ_WRITE | CL_MEM_WRITE_ONLY)))
+        {
+            continue;
+        }
+
         imageInfo.image_row_pitch = 0;
         imageInfo.image_slice_pitch = 0;
 
@@ -532,30 +571,35 @@ int test_get_image_info(cl_device_id device, cl_context context,
                 break;
 
             case CL_MEM_OBJECT_IMAGE3D:
-                error = checkFor3DImageSupport(device);
-                if (error == CL_IMAGE_FORMAT_NOT_SUPPORTED)
-                {
-                    log_info("Device doesn't support 3D images. Skipping test.\n");
-                    return CL_SUCCESS;
-                }
                 imageInfo.image_width = get_image_dim(&d, 127);
                 imageInfo.image_height = get_image_dim(&d, 127);
                 imageInfo.image_depth = get_image_dim(&d, 127);
                 imageInfo.image_type = CL_MEM_OBJECT_IMAGE3D;
                 break;
 
-            case CL_MEM_OBJECT_IMAGE1D_ARRAY:
+            case CL_MEM_OBJECT_IMAGE1D_ARRAY: {
+                unsigned int array_mod = static_cast<unsigned int>(
+                    std::min<size_t>(max_array_size, 1023));
                 imageInfo.image_width = get_image_dim(&d, 1023);
-                imageInfo.image_array_size = get_image_dim(&d, 1023);
+                imageInfo.image_array_size =
+                    (array_mod <= 1) ? 1 : get_image_dim(&d, array_mod);
                 imageInfo.image_type = CL_MEM_OBJECT_IMAGE1D_ARRAY;
                 break;
+            }
 
-            case CL_MEM_OBJECT_IMAGE2D_ARRAY:
+            case CL_MEM_OBJECT_IMAGE2D_ARRAY: {
                 imageInfo.image_width = get_image_dim(&d, 255);
                 imageInfo.image_height = get_image_dim(&d, 255);
-                imageInfo.image_array_size = get_image_dim(&d, 255);
+                size_t slice_bytes =
+                    imageInfo.image_width * imageInfo.image_height * pixelSize;
+                unsigned int array_mod = static_cast<unsigned int>(
+                    std::min<cl_ulong>(std::min<size_t>(max_array_size, 255),
+                                       max_mem_alloc_size / slice_bytes));
+                imageInfo.image_array_size =
+                    (array_mod <= 1) ? 1 : get_image_dim(&d, array_mod);
                 imageInfo.image_type = CL_MEM_OBJECT_IMAGE2D_ARRAY;
                 break;
+            }
         }
 
         if ( imageFlags[i] & CL_MEM_USE_HOST_PTR )
