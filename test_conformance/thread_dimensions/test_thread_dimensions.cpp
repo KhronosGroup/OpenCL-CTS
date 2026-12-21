@@ -18,15 +18,22 @@
 #include "harness/testHarness.h"
 #include "harness/errorHelpers.h"
 #include "harness/conversions.h"
+#include "harness/featureHelpers.h"
+#include "harness/mathHelpers.h"
 #include "harness/mt19937.h"
 #include "harness/parseParameters.h"
+#include "harness/typeWrappers.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <array>
 #include <cinttypes>
+#include <limits>
+#include <set>
 
 #define ITERATIONS 4
 #define DEBUG 0
@@ -145,111 +152,70 @@ static int get_maximums(cl_kernel kernel, cl_context context,
     return 0;
 }
 
-static const char *thread_dimension_kernel_code_atomic_long =
-    "\n"
-    "#pragma OPENCL EXTENSION cl_khr_global_int32_base_atomics : enable\n"
-    "#pragma OPENCL EXTENSION cl_khr_global_int32_extended_atomics : enable\n"
-    "__kernel void test_thread_dimension_atomic(__global uint *dst, \n"
-    "          uint final_x_size,   uint final_y_size,   uint final_z_size,\n"
-    "          ulong start_address,  ulong end_address)\n"
-    "{\n"
-    "    uint error = 0;\n"
-    "            if (get_global_id(0) >= final_x_size)\n"
-    "                error = 64;\n"
-    "            if (get_global_id(1) >= final_y_size)\n"
-    "                error = 128;\n"
-    "            if (get_global_id(2) >= final_z_size)\n"
-    "                error = 256;\n"
-    "\n"
-    "        unsigned long t_address = (unsigned "
-    "long)get_global_id(2)*(unsigned long)final_y_size*(unsigned "
-    "long)final_x_size + \n"
-    "                (unsigned long)get_global_id(1)*(unsigned "
-    "long)final_x_size + (unsigned long)get_global_id(0);\n"
-    "        if ((t_address >= start_address) && (t_address < end_address))\n"
-    "                atom_add(&dst[t_address-start_address], 1u);\n"
-    "        if (error)\n"
-    "                atom_or(&dst[t_address-start_address], error);\n"
-    "\n"
-    "}\n";
+static const char *thread_dimension_kernel_code_atomic_bitmap = R"(
+__kernel void test_thread_dimension_atomic_bitmap(__global atomic_uint *dst,
+          __global atomic_uint *error_buf,
+          uint final_x_size, uint final_y_size, uint final_z_size,
+          INDEX_T start_address, INDEX_T end_address)
+{
+    size_t gx = get_global_id(0);
+    size_t gy = get_global_id(1);
+    size_t gz = get_global_id(2);
+    if (gx >= final_x_size || gy >= final_y_size || gz >= final_z_size)
+    {
+        uint error = 0u;
+        if (gx >= final_x_size) error |= 64u;
+        if (gy >= final_y_size) error |= 128u;
+        if (gz >= final_z_size) error |= 256u;
+        atomic_fetch_or_explicit(error_buf, error, memory_order_relaxed,
+                                 memory_scope_device);
+        return;
+    }
 
-static const char *thread_dimension_kernel_code_not_atomic_long =
-    "\n"
-    "__kernel void test_thread_dimension_not_atomic(__global uint *dst, \n"
-    "          uint final_x_size,   uint final_y_size,   uint final_z_size,\n"
-    "          ulong start_address,  ulong end_address)\n"
-    "{\n"
-    "    uint error = 0;\n"
-    "            if (get_global_id(0) >= final_x_size)\n"
-    "                error = 64;\n"
-    "            if (get_global_id(1) >= final_y_size)\n"
-    "                error = 128;\n"
-    "            if (get_global_id(2) >= final_z_size)\n"
-    "                error = 256;\n"
-    "\n"
-    "        unsigned long t_address = (unsigned "
-    "long)get_global_id(2)*(unsigned long)final_y_size*(unsigned "
-    "long)final_x_size + \n"
-    "                (unsigned long)get_global_id(1)*(unsigned "
-    "long)final_x_size + (unsigned long)get_global_id(0);\n"
-    "        if ((t_address >= start_address) && (t_address < end_address))\n"
-    "                dst[t_address-start_address]++;\n"
-    "        if (error)\n"
-    "                dst[t_address-start_address]|=error;\n"
-    "\n"
-    "}\n";
+    INDEX_T t_address = (INDEX_T)gz * (INDEX_T)final_y_size * (INDEX_T)final_x_size
+        + (INDEX_T)gy * (INDEX_T)final_x_size + (INDEX_T)gx;
+    if (t_address >= start_address && t_address < end_address)
+    {
+        uint offset = (uint)(t_address - start_address);
+        uint word = offset >> 5;
+        uint bit = 1u << (offset & 31u);
+        uint old = atomic_fetch_or_explicit(&dst[word], bit,
+                                            memory_order_relaxed,
+                                            memory_scope_device);
+        if (old & bit)
+            atomic_fetch_or_explicit(error_buf, 1u, memory_order_relaxed,
+                                     memory_scope_device);
+    }
+}
+)";
 
-static const char *thread_dimension_kernel_code_atomic_not_long =
-    "\n"
-    "#pragma OPENCL EXTENSION cl_khr_global_int32_base_atomics : enable\n"
-    "#pragma OPENCL EXTENSION cl_khr_global_int32_extended_atomics : enable\n"
-    "__kernel void test_thread_dimension_atomic(__global uint *dst, \n"
-    "         uint final_x_size,   uint final_y_size,   uint final_z_size,\n"
-    "         uint start_address,  uint end_address)\n"
-    "{\n"
-    "    uint error = 0;\n"
-    "           if (get_global_id(0) >= final_x_size)\n"
-    "               error = 64;\n"
-    "           if (get_global_id(1) >= final_y_size)\n"
-    "               error = 128;\n"
-    "           if (get_global_id(2) >= final_z_size)\n"
-    "               error = 256;\n"
-    "\n"
-    "       unsigned int t_address = (unsigned int)get_global_id(2)*(unsigned "
-    "int)final_y_size*(unsigned int)final_x_size + \n"
-    "               (unsigned int)get_global_id(1)*(unsigned int)final_x_size "
-    "+ (unsigned int)get_global_id(0);\n"
-    "       if ((t_address >= start_address) && (t_address < end_address))\n"
-    "               atom_add(&dst[t_address-start_address], 1u);\n"
-    "       if (error)\n"
-    "               atom_or(&dst[t_address-start_address], error);\n"
-    "\n"
-    "}\n";
+static const char *thread_dimension_kernel_code_atomic = R"(
+__kernel void test_thread_dimension_atomic(__global uint *dst,
+          __global uint *error_buf,
+          uint final_x_size, uint final_y_size, uint final_z_size,
+          INDEX_T start_address, INDEX_T end_address)
+{
+    size_t gx = get_global_id(0);
+    size_t gy = get_global_id(1);
+    size_t gz = get_global_id(2);
+    if (gx >= final_x_size || gy >= final_y_size || gz >= final_z_size)
+    {
+        uint error = 0u;
+        if (gx >= final_x_size) error |= 64u;
+        if (gy >= final_y_size) error |= 128u;
+        if (gz >= final_z_size) error |= 256u;
+        atomic_or(error_buf, error);
+        return;
+    }
 
-static const char *thread_dimension_kernel_code_not_atomic_not_long =
-    "\n"
-    "__kernel void test_thread_dimension_not_atomic(__global uint *dst, \n"
-    "         uint final_x_size,   uint final_y_size,   uint final_z_size,\n"
-    "         uint start_address,  uint end_address)\n"
-    "{\n"
-    "    uint error = 0;\n"
-    "           if (get_global_id(0) >= final_x_size)\n"
-    "               error = 64;\n"
-    "           if (get_global_id(1) >= final_y_size)\n"
-    "               error = 128;\n"
-    "           if (get_global_id(2) >= final_z_size)\n"
-    "               error = 256;\n"
-    "\n"
-    "       unsigned int t_address = (unsigned int)get_global_id(2)*(unsigned "
-    "int)final_y_size*(unsigned int)final_x_size + \n"
-    "               (unsigned int)get_global_id(1)*(unsigned int)final_x_size "
-    "+ (unsigned int)get_global_id(0);\n"
-    "       if ((t_address >= start_address) && (t_address < end_address))\n"
-    "               dst[t_address-start_address]++;\n"
-    "       if (error)\n"
-    "               dst[t_address-start_address]|=error;\n"
-    "\n"
-    "}\n";
+    INDEX_T t_address = (INDEX_T)gz * (INDEX_T)final_y_size * (INDEX_T)final_x_size
+        + (INDEX_T)gy * (INDEX_T)final_x_size + (INDEX_T)gx;
+    if (t_address >= start_address && t_address < end_address)
+    {
+        atomic_add(&dst[t_address - start_address], 1u);
+    }
+}
+)";
 
 char *print_dimensions(char *dim_str, size_t x, size_t y, size_t z, cl_uint dim)
 {
@@ -304,10 +270,11 @@ char *print_dimensions2(char *dim_str2, size_t x, size_t y, size_t z,
  multiple times.
  */
 int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
-             cl_mem array, cl_uint memory_size, cl_uint dimensions,
-             cl_uint final_x_size, cl_uint final_y_size, cl_uint final_z_size,
-             cl_uint local_x_size, cl_uint local_y_size, cl_uint local_z_size,
-             int explict_local)
+             cl_mem array, cl_mem error_buf, cl_uint memory_size,
+             cl_uint dimensions, cl_uint final_x_size, cl_uint final_y_size,
+             cl_uint final_z_size, cl_uint local_x_size, cl_uint local_y_size,
+             cl_uint local_z_size, int explict_local, bool use_bitmap,
+             bool use_64bit_index)
 {
     cl_uint errors = 0;
     size_t global_size[3], local_size[3];
@@ -321,60 +288,76 @@ int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
     char dim_str[128];
     char dim_str2[128];
 
-    cl_ulong start_valid_memory_address = 0;
-    cl_ulong end_valid_memory_address = memory_size;
-    cl_ulong last_memory_address = (cl_ulong)final_x_size
-        * (cl_ulong)final_y_size * (cl_ulong)final_z_size * sizeof(cl_uint);
-    if (end_valid_memory_address > last_memory_address)
-        end_valid_memory_address = last_memory_address;
+    const cl_ulong threads_per_word = use_bitmap ? 32ULL : 1ULL;
+    cl_ulong total_threads = (cl_ulong)final_x_size * (cl_ulong)final_y_size
+        * (cl_ulong)final_z_size;
+    cl_ulong max_chunk_threads =
+        (cl_ulong)(memory_size / sizeof(cl_uint)) * threads_per_word;
+    double required_mb = (double)div_round_up(total_threads, threads_per_word)
+        * (double)sizeof(cl_uint) / (1024.0 * 1024.0);
 
-    int number_of_iterations_required =
-        (int)ceil((double)last_memory_address / (double)memory_size);
-    log_info("\t\tTest requires %gMB (%d test iterations using an allocation "
-             "of %gMB).\n",
-             (double)last_memory_address / (1024.0 * 1024.0),
-             number_of_iterations_required,
+    cl_ulong number_of_iterations_required =
+        div_round_up(total_threads, max_chunk_threads);
+    log_info("\t\tTest requires %gMB (%" PRIu64 " test iterations using an "
+             "allocation of %gMB).\n",
+             required_mb, number_of_iterations_required,
              (double)memory_size / (1024.0 * 1024.0));
-    // log_info("Last memory address: %llu, memory_size: %llu\n",
-    // last_memory_address, memory_size);
 
-    while (end_valid_memory_address <= last_memory_address)
+    cl_ulong start_valid_index = 0;
+    while (start_valid_index < total_threads)
     {
+        cl_ulong end_valid_index = start_valid_index
+            + std::min(total_threads - start_valid_index, max_chunk_threads);
+        cl_ulong chunk_threads = end_valid_index - start_valid_index;
+        cl_uint full_words = (cl_uint)(chunk_threads / threads_per_word);
+        cl_uint rem_bits = use_bitmap ? (cl_uint)(chunk_threads & 31ULL) : 0u;
+        size_t chunk_bytes =
+            (size_t)(full_words + (rem_bits ? 1u : 0u)) * sizeof(cl_uint);
+
         int err;
-        const int fill_pattern = 0x0;
-        err = clEnqueueFillBuffer(queue, array, (void *)&fill_pattern,
-                                  sizeof(fill_pattern), 0, memory_size, 0, NULL,
+        const cl_uint fill_pattern = 0u;
+        err = clEnqueueFillBuffer(queue, array, &fill_pattern,
+                                  sizeof(fill_pattern), 0, chunk_bytes, 0, NULL,
                                   NULL);
         if (err != CL_SUCCESS)
         {
             print_error(err, "Failed to set fill buffer.");
             return -3;
         }
-
-        cl_ulong start_valid_index =
-            start_valid_memory_address / sizeof(cl_uint);
-        cl_ulong end_valid_index = end_valid_memory_address / sizeof(cl_uint);
+        err = clEnqueueFillBuffer(queue, error_buf, &fill_pattern,
+                                  sizeof(fill_pattern), 0, sizeof(cl_uint), 0,
+                                  NULL, NULL);
+        if (err != CL_SUCCESS)
+        {
+            print_error(err, "Failed to fill error buffer.");
+            return -3;
+        }
 
         cl_uint start_valid_index_int = (cl_uint)start_valid_index;
         cl_uint end_valid_index_int = (cl_uint)end_valid_index;
 
         // Set the arguments
-        err = clSetKernelArg(kernel, 0, sizeof(array), &array);
-        err |= clSetKernelArg(kernel, 1, sizeof(final_x_size), &final_x_size);
-        err |= clSetKernelArg(kernel, 2, sizeof(final_y_size), &final_y_size);
-        err |= clSetKernelArg(kernel, 3, sizeof(final_z_size), &final_z_size);
-        if (gHasLong)
+        cl_uint arg = 0;
+        err = clSetKernelArg(kernel, arg++, sizeof(array), &array);
+        err |= clSetKernelArg(kernel, arg++, sizeof(error_buf), &error_buf);
+        err |=
+            clSetKernelArg(kernel, arg++, sizeof(final_x_size), &final_x_size);
+        err |=
+            clSetKernelArg(kernel, arg++, sizeof(final_y_size), &final_y_size);
+        err |=
+            clSetKernelArg(kernel, arg++, sizeof(final_z_size), &final_z_size);
+        if (use_64bit_index)
         {
-            err |= clSetKernelArg(kernel, 4, sizeof(start_valid_index),
+            err |= clSetKernelArg(kernel, arg++, sizeof(start_valid_index),
                                   &start_valid_index);
-            err |= clSetKernelArg(kernel, 5, sizeof(end_valid_index),
+            err |= clSetKernelArg(kernel, arg++, sizeof(end_valid_index),
                                   &end_valid_index);
         }
         else
         {
-            err |= clSetKernelArg(kernel, 4, sizeof(start_valid_index_int),
+            err |= clSetKernelArg(kernel, arg++, sizeof(start_valid_index_int),
                                   &start_valid_index_int);
-            err |= clSetKernelArg(kernel, 5, sizeof(end_valid_index_int),
+            err |= clSetKernelArg(kernel, arg++, sizeof(end_valid_index_int),
                                   &end_valid_index_int);
         }
 
@@ -391,14 +374,12 @@ int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
             err = clEnqueueNDRangeKernel(queue, kernel, dimensions, NULL,
                                          global_size, NULL, 0, NULL, NULL);
             if (DEBUG)
-                log_info("\t\t\tExecuting kernel with global %s, NULL local, "
-                         "%d dim, start address %" PRIu64
-                         ", end address %" PRIu64 ".\n",
-                         print_dimensions(dim_str, global_size[0],
-                                          global_size[1], global_size[2],
-                                          dimensions),
-                         dimensions, start_valid_memory_address,
-                         end_valid_memory_address);
+                log_info(
+                    "\t\t\tExecuting kernel with global %s, NULL local, "
+                    "%d dim, start index %" PRIu64 ", end index %" PRIu64 ".\n",
+                    print_dimensions(dim_str, global_size[0], global_size[1],
+                                     global_size[2], dimensions),
+                    dimensions, start_valid_index, end_valid_index);
         }
         else
         {
@@ -408,14 +389,12 @@ int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
             if (DEBUG)
                 log_info(
                     "\t\t\tExecuting kernel with global %s, local %s, %d "
-                    "dim, start address %" PRIu64 ", end address %" PRIu64
-                    ".\n",
+                    "dim, start index %" PRIu64 ", end index %" PRIu64 ".\n",
                     print_dimensions(dim_str, global_size[0], global_size[1],
                                      global_size[2], dimensions),
                     print_dimensions2(dim_str2, local_size[0], local_size[1],
                                       local_size[2], dimensions),
-                    dimensions, start_valid_memory_address,
-                    end_valid_memory_address);
+                    dimensions, start_valid_index, end_valid_index);
         }
         if (err == CL_OUT_OF_RESOURCES)
         {
@@ -431,38 +410,21 @@ int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
         }
 
         void *mapped = clEnqueueMapBuffer(queue, array, CL_TRUE, CL_MAP_READ, 0,
-                                          memory_size, 0, NULL, NULL, &err);
+                                          chunk_bytes, 0, NULL, NULL, &err);
         if (err != CL_SUCCESS)
         {
             print_error(err, "Failed to map results\n");
             return -4;
         }
-        cl_uint *data = (cl_uint *)mapped;
+        const cl_uint *data = (const cl_uint *)mapped;
 
         // Verify the data
-        cl_uint i;
-        cl_uint last_address =
-            (cl_uint)(end_valid_memory_address - start_valid_memory_address)
-            / (cl_uint)sizeof(cl_uint);
-        for (i = 0; i < last_address; i++)
+        const cl_uint expected = use_bitmap ? 0xFFFFFFFFu : 1u;
+        for (cl_uint i = 0; i < full_words; i++)
         {
-            if (i < last_address)
-            {
-                if (data[i] != 1)
-                {
-                    errors++;
-                    //        log_info("%d expected 1 got %d\n", i, data[i]);
-                }
-            }
-            else
-            {
-                if (data[i] != 0)
-                {
-                    errors++;
-                    log_info("%d expected 0 got %d\n", i, data[i]);
-                }
-            }
+            if (data[i] != expected) errors++;
         }
+        if (rem_bits && data[full_words] != ((1u << rem_bits) - 1u)) errors++;
 
         err = clEnqueueUnmapMemObject(queue, array, mapped, 0, NULL, NULL);
         if (err != CL_SUCCESS)
@@ -471,20 +433,26 @@ int run_test(cl_context context, cl_command_queue queue, cl_kernel kernel,
             return -4;
         }
 
-        err = clFlush(queue);
+        cl_uint kernel_err = 0;
+        err =
+            clEnqueueReadBuffer(queue, error_buf, CL_TRUE, 0,
+                                sizeof(kernel_err), &kernel_err, 0, NULL, NULL);
         if (err != CL_SUCCESS)
         {
-            print_error(err, "Failed to flush\n");
+            print_error(err, "Failed to read error buffer\n");
             return -4;
         }
+        if (kernel_err != 0)
+        {
+            log_error("Kernel reported error flags: 0x%x.\n", kernel_err);
+            errors++;
+        }
 
-        // Increment the addresses
-        if (end_valid_memory_address == last_memory_address) break;
-        start_valid_memory_address +=
-            memory_size * (bufferStep ? bufferStep : 1);
-        end_valid_memory_address += memory_size * (bufferStep ? bufferStep : 1);
-        if (end_valid_memory_address > last_memory_address)
-            end_valid_memory_address = last_memory_address;
+        if (end_valid_index == total_threads) break;
+        const cl_ulong step_threads =
+            max_chunk_threads * (bufferStep ? (cl_ulong)bufferStep : 1ULL);
+        if (step_threads >= total_threads - start_valid_index) break;
+        start_valid_index += step_threads;
     }
 
     if (errors) log_error("%d errors.\n", errors);
@@ -509,21 +477,28 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                            cl_uint size_increase_per_iteration,
                            int explicit_local)
 {
-    cl_mem array;
-    cl_program program;
-    cl_kernel kernel;
+    clMemWrapper array;
+    clMemWrapper error_buf;
+    clProgramWrapper program;
+    clKernelWrapper kernel;
     int err;
     cl_uint memory_size, max_memory_size;
     size_t max_local_workgroup_size[3];
     cl_uint device_max_dimensions;
-    int use_atomics = 1;
-    MTdata d;
 
     char dim_str[128];
     char dim_str2[128];
 
-    cl_uint max_x_size = 1, min_x_size = 1, max_y_size = 1, min_y_size = 1,
-            max_z_size = 1, min_z_size = 1;
+    if (dimensions > 3)
+    {
+        log_error("Invalid dimensions: %d\n", dimensions);
+        return -1;
+    }
+    cl_uint max_x_size = max_dim, min_x_size = min_dim;
+    cl_uint max_y_size = (dimensions > 1) ? max_dim : 1;
+    cl_uint min_y_size = (dimensions > 1) ? min_dim : 1;
+    cl_uint max_z_size = (dimensions > 2) ? max_dim : 1;
+    cl_uint min_z_size = (dimensions > 2) ? min_dim : 1;
 
     if (gWimpyMode && !quick_test)
     {
@@ -535,13 +510,28 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
     log_info("Testing large global dimensions.\n");
     limit_size = 0;
 
-    /* Check if atomics are supported. */
-    if (!is_extension_available(device, "cl_khr_global_int32_base_atomics"))
+    // Packing 32 work-items into each bitmap word requires device-scope
+    // atomics so concurrent updates from distinct work-groups are race-free.
+    const Version clc_version = get_max_OpenCL_C_for_context(context);
+    if (clc_version == Version(0, 0)) return TEST_FAIL;
+
+    bool use_bitmap = false;
+    if (clc_version >= Version(3, 0))
     {
-        log_info("WARNING: Base atomics not supported "
-                 "(cl_khr_global_int32_base_atomics). Test will not be "
-                 "guaranteed to catch overlaping thread dimensions.\n");
-        use_atomics = 0;
+        OpenCLCFeatures features;
+        err = get_device_cl_c_features(device, features);
+        if (err != TEST_PASS) return TEST_FAIL;
+        use_bitmap = features.supports__opencl_c_atomic_scope_device;
+    }
+    else if (clc_version >= Version(2, 0))
+    {
+        use_bitmap = true;
+    }
+
+    if (!use_bitmap)
+    {
+        log_info("Device-scope atomics not supported; using 1-word-per-item "
+                 "atomic counter.\n");
     }
 
     if (quick_test)
@@ -565,40 +555,27 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
 
     log_info("Setting random seed to 0.\n");
 
-    if (gHasLong)
+    const cl_ulong index_limit = gHasLong ? std::numeric_limits<cl_ulong>::max()
+                                          : std::numeric_limits<cl_uint>::max();
+    const cl_ulong max_xy = (cl_ulong)max_x_size * max_y_size;
+    if (max_xy > index_limit / max_z_size)
     {
-        if (use_atomics)
-        {
-            err = create_single_kernel_helper(
-                context, &program, &kernel, 1,
-                &thread_dimension_kernel_code_atomic_long,
-                "test_thread_dimension_atomic");
-        }
-        else
-        {
-            err = create_single_kernel_helper(
-                context, &program, &kernel, 1,
-                &thread_dimension_kernel_code_not_atomic_long,
-                "test_thread_dimension_not_atomic");
-        }
+        log_error("Requested dimensions exceed the available index range.\n");
+        return TEST_FAIL;
     }
-    else
-    {
-        if (use_atomics)
-        {
-            err = create_single_kernel_helper(
-                context, &program, &kernel, 1,
-                &thread_dimension_kernel_code_atomic_not_long,
-                "test_thread_dimension_atomic");
-        }
-        else
-        {
-            err = create_single_kernel_helper(
-                context, &program, &kernel, 1,
-                &thread_dimension_kernel_code_not_atomic_not_long,
-                "test_thread_dimension_not_atomic");
-        }
-    }
+    const cl_ulong max_total_threads = max_xy * max_z_size;
+    const bool use_64bit_index =
+        max_total_threads > std::numeric_limits<cl_uint>::max();
+
+    const char *sources[2] = { use_64bit_index ? "#define INDEX_T ulong\n"
+                                               : "#define INDEX_T uint\n",
+                               use_bitmap
+                                   ? thread_dimension_kernel_code_atomic_bitmap
+                                   : thread_dimension_kernel_code_atomic };
+    err = create_single_kernel_helper(
+        context, &program, &kernel, 2, sources,
+        use_bitmap ? "test_thread_dimension_atomic_bitmap"
+                   : "test_thread_dimension_atomic");
     test_error(err, "Unable to create testing kernel");
 
     err = clGetDeviceInfo(device, CL_DEVICE_MAX_WORK_ITEM_SIZES,
@@ -614,6 +591,7 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
 
     err = get_maximums(kernel, context, &max_workgroup_size, &max_allocation,
                        &max_physical);
+    if (err != 0) return TEST_FAIL;
 
     // Make sure we don't try to allocate more than half the physical memory
     // present.
@@ -626,32 +604,51 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
         max_allocation = max_physical / 2;
     }
 
-    // Limit the maximum we'll allocate for this test to 512 to be reasonable.
-    if (max_allocation > 1024 * 1024 * 512)
+    // Cap atomic bitmap to 256MB (2^31 work-items per pass) so per-chunk bit
+    // offsets fit in 32-bit unsigned arithmetic, and 1-word-per-item counter to
+    // 512MB.
+    const cl_ulong max_cap = (use_bitmap ? 256ULL : 512ULL) * 1024 * 1024;
+    if (max_allocation > max_cap)
     {
-        log_info("Limiting max allocation to 512MB from device maximum "
+        log_info("Limiting max allocation to %gMB from device maximum "
                  "allocation of %gMB.\n",
-                 (max_allocation / 1024.0 / 1024.0));
-        max_allocation = 1024 * 1024 * 512;
+                 (double)max_cap / (1024.0 * 1024.0),
+                 (double)max_allocation / (1024.0 * 1024.0));
+        max_allocation = max_cap;
     }
 
-    max_memory_size = bufferSize ? bufferSize : (cl_uint)(max_allocation);
-    if (max_memory_size > 512 * 1024 * 1024)
-        max_memory_size = 512 * 1024 * 1024;
+    const cl_ulong threads_per_word = use_bitmap ? 32ULL : 1ULL;
+    const cl_ulong max_needed_words =
+        div_round_up(max_total_threads, threads_per_word);
+    const cl_ulong max_needed_bytes =
+        (max_needed_words > max_cap / sizeof(cl_uint))
+        ? max_cap
+        : max_needed_words * sizeof(cl_uint);
+    const cl_ulong target_size = bufferSize
+        ? (cl_ulong)bufferSize
+        : std::min(max_allocation, max_needed_bytes);
+    auto align_to_uint = [](cl_ulong bytes) -> cl_uint {
+        constexpr cl_ulong word_size = sizeof(cl_uint);
+        return (cl_uint)std::max(word_size, (bytes / word_size) * word_size);
+    };
+    max_memory_size = align_to_uint(std::min(target_size, max_cap));
     memory_size = max_memory_size;
 
     log_info(
         "Memory allocation size to use is %gMB, max workgroup size is %d.\n",
         max_memory_size / (1024.0 * 1024.0), (int)max_workgroup_size);
 
-    while (!found_size && memory_size >= max_memory_size / 8)
+    const cl_uint min_memory_size = align_to_uint(max_memory_size / 8);
+    const cl_uint step = align_to_uint(max_memory_size / 16);
+    while (!found_size && memory_size >= min_memory_size)
     {
         array =
             clCreateBuffer(context, CL_MEM_READ_WRITE, memory_size, NULL, &err);
         if (err == CL_MEM_OBJECT_ALLOCATION_FAILURE
             || err == CL_OUT_OF_HOST_MEMORY)
         {
-            memory_size -= max_memory_size / 16;
+            if (memory_size <= step) break;
+            memory_size -= step;
             continue;
         }
         if (err)
@@ -668,6 +665,10 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                   "reported allocation size.\n");
         return -1;
     }
+
+    error_buf =
+        clCreateBuffer(context, CL_MEM_READ_WRITE, sizeof(cl_uint), NULL, &err);
+    test_error(err, "clCreateBuffer failed for error_buf");
 
     if (memory_size < max_memory_size)
     {
@@ -689,25 +690,7 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
     // 1 test with all the local threads in each dimension
     // 2 random tests
     cl_uint local_tests_per_size = 1 + dimensions + 2;
-    if (explicit_local == 0) local_tests_per_size = 1;
-
-    if (dimensions > 3)
-    {
-        log_error("Invalid dimensions: %d\n", dimensions);
-        return -1;
-    }
-    max_x_size = max_dim;
-    min_x_size = min_dim;
-    if (dimensions > 1)
-    {
-        max_y_size = max_dim;
-        min_y_size = min_dim;
-    }
-    if (dimensions > 2)
-    {
-        max_z_size = max_dim;
-        min_z_size = min_dim;
-    }
+    if (explicit_local == 0 || quick_test) local_tests_per_size = 1;
 
     log_info("Testing with dimensions up to %s.\n",
              print_dimensions(dim_str, max_x_size, max_y_size, max_z_size,
@@ -722,7 +705,8 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
     }
     cl_uint x_size, y_size, z_size;
 
-    d = init_genrand(gRandomSeed);
+    MTdataHolder d(gRandomSeed);
+    std::set<std::array<cl_uint, 6>> tested_configs;
     z_size = min_z_size;
     while (z_size <= max_z_size)
     {
@@ -852,8 +836,10 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                                          final_z_size, dimensions));
                     }
 
+                    cl_ulong total_global_size = (cl_ulong)final_x_size
+                        * (cl_ulong)final_y_size * (cl_ulong)final_z_size;
                     if (limit_size
-                        && final_x_size * final_y_size * final_z_size
+                        && total_global_size
                             >= MAX_TOTAL_GLOBAL_THREADS_FOR_TEST)
                     {
                         log_info("Skipping size %s as it exceeds max test "
@@ -867,9 +853,6 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
 
                     cl_uint local_test;
                     cl_uint local_x_size, local_y_size, local_z_size;
-                    cl_uint previous_local_x_size = 0,
-                            previous_local_y_size = 0,
-                            previous_local_z_size = 0;
                     for (local_test = 0; local_test < local_tests_per_size;
                          local_test++)
                     {
@@ -900,7 +883,6 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                             {
                                 log_error("Invalid dim_to_change: %d\n",
                                           dim_to_change);
-                                free_mtdata(d);
                                 return -1;
                             }
                         }
@@ -997,16 +979,23 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                         while ((local_z_size > 1)
                                && (final_z_size % local_z_size != 0))
                             local_z_size--;
-                        if ((previous_local_x_size == local_x_size)
-                            && (previous_local_y_size == local_y_size)
-                            && (previous_local_z_size == local_z_size))
-                            continue;
-
                         if (explicit_local == 0)
                         {
                             local_x_size = 0;
                             local_y_size = 0;
                             local_z_size = 0;
+                        }
+
+                        // Skip duplicate (global, local) launches produced by
+                        // dimension clamping or random collisions without
+                        // dropping distinct random local configurations.
+                        if (!tested_configs
+                                 .insert({ final_x_size, final_y_size,
+                                           final_z_size, local_x_size,
+                                           local_y_size, local_z_size })
+                                 .second)
+                        {
+                            continue;
                         }
 
                         if (DEBUG)
@@ -1037,11 +1026,11 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                         // large global sizes
                         cl_uint total_local_size =
                             local_x_size * local_y_size * local_z_size;
-                        long total_global_size = final_x_size * final_y_size * final_z_size;
-                        if (total_local_size < max_workgroup_size) {
-                            if (((total_global_size > 16384 * 16384)
+                        if (total_local_size < max_workgroup_size)
+                        {
+                            if (((total_global_size > 16384ULL * 16384ULL)
                                  && (total_local_size < 64))
-                                || ((total_global_size > 8192 * 8192)
+                                || ((total_global_size > 8192ULL * 8192ULL)
                                     && (total_local_size < 16)))
                             {
                                 log_info("Skipping test as local_size is small "
@@ -1051,19 +1040,16 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                         }
 
                         err =
-                            run_test(context, queue, kernel, array, memory_size,
-                                     dimensions, final_x_size, final_y_size,
-                                     final_z_size, local_x_size, local_y_size,
-                                     local_z_size, explicit_local);
+                            run_test(context, queue, kernel, array, error_buf,
+                                     memory_size, dimensions, final_x_size,
+                                     final_y_size, final_z_size, local_x_size,
+                                     local_y_size, local_z_size, explicit_local,
+                                     use_bitmap, use_64bit_index);
 
                         // If we failed to execute, then return so we don't
                         // crash.
                         if (err < 0)
                         {
-                            clReleaseMemObject(array);
-                            clReleaseKernel(kernel);
-                            clReleaseProgram(program);
-                            free_mtdata(d);
                             return -1;
                         }
 
@@ -1078,17 +1064,9 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
                                           dim_str2, local_x_size, local_y_size,
                                           local_z_size, dimensions));
                             errors++;
-                            clReleaseMemObject(array);
-                            clReleaseKernel(kernel);
-                            clReleaseProgram(program);
-                            free_mtdata(d);
                             return -1;
                         }
 
-
-                        previous_local_x_size = local_x_size;
-                        previous_local_y_size = local_y_size;
-                        previous_local_z_size = local_z_size;
 
                         // Only test one config in quick mode.
                         if (quick_test) break;
@@ -1111,10 +1089,6 @@ int test_thread_dimensions(cl_device_id device, cl_context context,
     } // z_size
 
 
-    free_mtdata(d);
-    clReleaseMemObject(array);
-    clReleaseKernel(kernel);
-    clReleaseProgram(program);
     if (errors) log_error("%d total errors.\n", errors);
     return errors;
 }
