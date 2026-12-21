@@ -45,7 +45,6 @@ struct SemaphoreBase
         GET_FUNCTION_EXTENSION_ADDRESS(device, clReleaseSemaphoreKHR);
         GET_FUNCTION_EXTENSION_ADDRESS(device, clGetSemaphoreInfoKHR);
         GET_FUNCTION_EXTENSION_ADDRESS(device, clRetainSemaphoreKHR);
-        GET_FUNCTION_EXTENSION_ADDRESS(device, clGetSemaphoreHandleForTypeKHR);
 
         return CL_SUCCESS;
     }
@@ -57,7 +56,6 @@ struct SemaphoreBase
     clReleaseSemaphoreKHR_fn clReleaseSemaphoreKHR = nullptr;
     clGetSemaphoreInfoKHR_fn clGetSemaphoreInfoKHR = nullptr;
     clRetainSemaphoreKHR_fn clRetainSemaphoreKHR = nullptr;
-    clGetSemaphoreHandleForTypeKHR_fn clGetSemaphoreHandleForTypeKHR = nullptr;
 
     cl_device_id device = nullptr;
 };

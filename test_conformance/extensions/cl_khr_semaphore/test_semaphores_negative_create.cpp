@@ -407,6 +407,8 @@ struct CreateImportExternalWithInvalidDevice : public SemaphoreTestBase
             return TEST_SKIPPED_ITSELF;
         }
 
+        GET_PFN(device, clGetSemaphoreHandleForTypeKHR);
+
         // The idea is to find two devices, one supporting cl_khr_semaphore,
         // other not. Then create semaphore with valid device and import to new
         // semaphore with incapable device.
@@ -612,6 +614,8 @@ struct CreateInvalidOperation : public SemaphoreTestBase
                 "platform. Skipping test.\n");
             return TEST_SKIPPED_ITSELF;
         }
+
+        GET_PFN(device, clGetSemaphoreHandleForTypeKHR);
 
         cl_int err = CL_SUCCESS;
         clCommandQueueWrapper queue = clCreateCommandQueue(
