@@ -587,8 +587,8 @@ int test_stream_write( cl_device_id device, cl_context context, cl_command_queue
         ii = i << 1;
         streams[ii] = clCreateBuffer(context, CL_MEM_READ_WRITE,
                                      ptrSizes[i] * num_elements, NULL, &err);
-        if( ! streams[ii] ){
-            free( outptr[i] );
+        if (!streams[ii])
+        {
             log_error( " clCreateBuffer failed\n" );
             return -1;
         }
