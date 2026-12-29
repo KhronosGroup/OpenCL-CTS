@@ -17,31 +17,36 @@
 #define COOPERATIVE_MATRIX_PROGRAM_HPP
 
 #include <cstdint>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "cooperative_matrix.hpp"
 
-// Program binary and kernel argument data.
+// Program binary/source and kernel argument data.
 struct Program
 {
     // Number of kernel arguments.
     static constexpr size_t numKernelArgs = 4;
 
-    // SPIR-V binary.
+    // SPIR-V binary, populated by SpirVProgramGenerator.
     std::vector<uint32_t> spirvBinary;
+
+    // OpenCL C kernel source, populated by OpenCLCProgramGenerator.
+    std::string openclCSource;
 };
 
-// Program generator for a given variant and operation.
-class ProgramGenerator {
+// Program generator for a given variant and operation, targeting the
+// SPIR-V-level cl_khr_cooperative_matrix (SPV_KHR_cooperative_matrix).
+class SpirVProgramGenerator {
 public:
-    ProgramGenerator(const Variant &variant, CoopMatOp op)
+    SpirVProgramGenerator(const Variant &variant, CoopMatOp op)
         : variant(variant), op(op), muladdOperand("")
     {}
 
     // Generate a SPIR-V binary.
-    bool generateSpirv(Program *spirv_out);
+    bool generateSpirv(Program *prog_out);
 
 private:
     void genTypeDecls();
@@ -58,6 +63,33 @@ private:
     const Variant &variant;
     CoopMatOp op;
     std::string muladdOperand; // Includes leading space unless empty
+};
+
+// Program generator for a given variant and operation, targeting the
+// OpenCL C source-level cl_khr_cooperative_matrix.
+class OpenCLCProgramGenerator {
+public:
+    OpenCLCProgramGenerator(const Variant &variant, CoopMatOp op)
+        : variant(variant), op(op)
+    {}
+
+    // Generate OpenCL C kernel source.
+    bool generate(Program *prog_out);
+
+private:
+    void genTypeDecls();
+    void genVariables();
+    void genBody();
+
+    std::string
+    coopMatTypedef(cl_device_cooperative_matrix_component_type_khr type,
+                   cl_uint rows, cl_uint cols, MatrixType::Use use,
+                   const char *indent = "    ");
+
+    std::ostringstream source;
+    std::set<std::string> emittedTypedefs;
+    const Variant &variant;
+    CoopMatOp op;
 };
 
 #endif // COOPERATIVE_MATRIX_PROGRAM_HPP
