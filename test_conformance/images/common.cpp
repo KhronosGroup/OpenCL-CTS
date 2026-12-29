@@ -352,6 +352,7 @@ int init_image(cl_command_queue queue, clMemWrapper &img,
         {
             // Else copy one scan line at a time.
             size_t dstPitch2D = 0;
+            size_t copySize = scanlineSize;
             switch (imageInfo->type)
             {
                 case CL_MEM_OBJECT_IMAGE3D:
@@ -361,13 +362,14 @@ int init_image(cl_command_queue queue, clMemWrapper &img,
                 case CL_MEM_OBJECT_IMAGE1D:
                 case CL_MEM_OBJECT_IMAGE1D_BUFFER:
                     dstPitch2D = mappedSlice;
+                    copySize = width * get_pixel_size(imageInfo->format);
                     break;
             }
             for (size_t z = 0; z < depth; z++)
             {
                 for (size_t y = 0; y < height; y++)
                 {
-                    memcpy(dst, src, scanlineSize);
+                    memcpy(dst, src, copySize);
                     dst += dstPitch2D;
                     src += scanlineSize;
                 }
