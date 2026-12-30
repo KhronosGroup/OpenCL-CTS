@@ -111,11 +111,7 @@ __kernel void test_CL_BGRACL_UNORM_INT8(read_only image3d_t srcimg, __global uch
     float4 color;
 
     color = read_imagef(srcimg, sampler, (int4)(tid_x, tid_y, tid_z, 0))* 255.0f;
-    dst[indx].x = color.z;
-    dst[indx].y = color.y;
-    dst[indx].z = color.x;
-    dst[indx].w = color.w;
-
+    dst[indx] = convert_uchar4_rte(color.zyxw);
 }
 
 __kernel void test_CL_RGBACL_UNORM_INT8(read_only image3d_t srcimg, __global uchar4 *dst, sampler_t sampler)
@@ -127,12 +123,7 @@ __kernel void test_CL_RGBACL_UNORM_INT8(read_only image3d_t srcimg, __global uch
     float4 color;
 
     color = read_imagef(srcimg, sampler, (int4)(tid_x, tid_y, tid_z, 0))* 255.0f;
-
-    dst[indx].x = color.x;
-    dst[indx].y = color.y;
-    dst[indx].z = color.z;
-    dst[indx].w = color.w;
-
+    dst[indx] = convert_uchar4_rte(color);
 }
 
 __kernel void test_CL_RGBACL_UNORM_INT16(read_only image3d_t srcimg, __global ushort4 *dst, sampler_t sampler)
