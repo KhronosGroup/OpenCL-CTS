@@ -20,6 +20,10 @@
 #include <vector>
 
 #define MAX_WORK_ITEMS_PER_DISPATCH (64 * 1024)
+// Flush periodically so drivers that batch enqueued kernels into a single
+// submission do not coalesce all chunks back into one long-running GPU job,
+// while avoiding a flush after every dispatch.
+#define MAX_DISPATCHES_PER_FLUSH 8
 
 
 const char *buffer_kernel_pattern = {
@@ -186,6 +190,19 @@ int execute_kernel(cl_context context, cl_command_queue *queue,
     std::vector<clEventWrapper> events;
     cl_int event_status;
 
+    auto check_error = [&](int err, const char *too_big_msg,
+                           const char *fail_msg = nullptr) {
+        int res = check_allocation_error(context, device_id, err, queue);
+        if (res != SUCCEEDED)
+        {
+            if (res == FAILED_TOO_BIG)
+                log_info("\t\t%s: %s.\n", too_big_msg, IGetErrorString(err));
+            else
+                print_error(err, fail_msg ? fail_msg : too_big_msg);
+        }
+        return res;
+    };
+
     // Allocate memory for the kernel source
     char *used_pattern = nullptr;
     if (test == BUFFER || test == BUFFER_NON_BLOCKING)
@@ -284,15 +301,9 @@ int execute_kernel(cl_context context, cl_command_queue *queue,
     free(access_string);
     free(kernel_string);
 
-    result = check_allocation_error(context, device_id, error, queue);
-    if (result != SUCCEEDED)
-    {
-        if (result == FAILED_TOO_BIG)
-            log_info("\t\tCreate kernel failed: %s.\n", IGetErrorString(error));
-        else
-            print_error(error, "Create kernel and program failed");
-        return result;
-    }
+    result = check_error(error, "Create kernel failed",
+                         "Create kernel and program failed");
+    if (result != SUCCEEDED) return result;
 
     // Set the arguments
     for (i = 0; i < number_of_mems_used; i++)
@@ -409,36 +420,30 @@ int execute_kernel(cl_context context, cl_command_queue *queue,
         cl_event event = nullptr;
         error = clEnqueueNDRangeKernel(*queue, kernel, 1, global_offset,
                                        chunk_dims, local_dims, 0, NULL, &event);
-        result = check_allocation_error(context, device_id, error, queue);
-
+        result = check_error(error, "Execute kernel failed",
+                             "clEnqueueNDRangeKernel failed");
         if (result != SUCCEEDED)
         {
             if (result == FAILED_TOO_BIG)
-                log_info(
-                    "\t\tExecute kernel failed: %s (global dim: %zu, local "
-                    "dim: %zu)\n",
-                    IGetErrorString(error), chunk_dims[0], local_dims[0]);
-            else
-                print_error(error, "clEnqueueNDRangeKernel failed");
+                log_info("\t\t(global dim: %zu, local dim: %zu)\n",
+                         chunk_dims[0], local_dims[0]);
             return result;
         }
 
         events.push_back(clEventWrapper(event));
+
+        if (events.size() % MAX_DISPATCHES_PER_FLUSH == 0)
+        {
+            error = clFlush(*queue);
+            result = check_error(error, "clFlush failed");
+            if (result != SUCCEEDED) return result;
+        }
     }
 
     // Finish the test
     error = clFinish(*queue);
-
-    result = check_allocation_error(context, device_id, error, queue);
-
-    if (result != SUCCEEDED)
-    {
-        if (result == FAILED_TOO_BIG)
-            log_info("\t\tclFinish failed: %s.\n", IGetErrorString(error));
-        else
-            print_error(error, "clFinish failed");
-        return result;
-    }
+    result = check_error(error, "clFinish failed");
+    if (result != SUCCEEDED) return result;
 
     // Verify that the events from the execution did not have an error
     for (const auto &event : events)
@@ -450,19 +455,11 @@ int execute_kernel(cl_context context, cl_command_queue *queue,
                          "CL_EVENT_COMMAND_EXECUTION_STATUS failed");
         if (event_status < 0)
         {
-            result =
-                check_allocation_error(context, device_id, event_status, queue);
-            if (result != SUCCEEDED)
-            {
-                if (result == FAILED_TOO_BIG)
-                    log_info(
-                        "\t\tEvent returned from kernel execution indicates "
-                        "failure: %s.\n",
-                        IGetErrorString(event_status));
-                else
-                    print_error(event_status, "clEnqueueNDRangeKernel failed");
-                return result;
-            }
+            result = check_error(
+                event_status,
+                "Event returned from kernel execution indicates failure",
+                "clEnqueueNDRangeKernel failed");
+            if (result != SUCCEEDED) return result;
         }
     }
 
@@ -515,15 +512,5 @@ int execute_kernel(cl_context context, cl_command_queue *queue,
 
     // Finish the test
     error = clFinish(*queue);
-    result = check_allocation_error(context, device_id, error, queue);
-    if (result != SUCCEEDED)
-    {
-        if (result == FAILED_TOO_BIG)
-            log_info("\t\tclFinish failed: %s.\n", IGetErrorString(error));
-        else
-            print_error(error, "clFinish failed");
-        return result;
-    }
-
-    return SUCCEEDED;
+    return check_error(error, "clFinish failed");
 }
