@@ -20,6 +20,10 @@
 #include <vector>
 
 #define MAX_WORK_ITEMS_PER_DISPATCH (64 * 1024)
+// Flush periodically so drivers that batch enqueued kernels into a single
+// submission do not coalesce all chunks back into one long-running GPU job,
+// while avoiding a flush after every dispatch.
+#define MAX_DISPATCHES_PER_FLUSH 8
 
 
 const char *buffer_kernel_pattern = {
@@ -427,6 +431,13 @@ int execute_kernel(cl_context context, cl_command_queue *queue,
         }
 
         events.push_back(clEventWrapper(event));
+
+        if (events.size() % MAX_DISPATCHES_PER_FLUSH == 0)
+        {
+            error = clFlush(*queue);
+            result = check_error(error, "clFlush failed");
+            if (result != SUCCEEDED) return result;
+        }
     }
 
     // Finish the test
