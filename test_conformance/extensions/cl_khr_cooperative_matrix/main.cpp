@@ -143,6 +143,21 @@ test_status InitCL(cl_device_id device)
     writableTestContext.supportFP64 =
         is_extension_available(device, "cl_khr_fp64");
 
+    Version deviceVersion = get_device_cl_version(device);
+    if (deviceVersion >= Version(3, 0)
+        || is_extension_available(device, "cl_khr_extended_versioning"))
+    {
+        try
+        {
+            writableTestContext.cooperativeMatrixVersion =
+                get_extension_version(device, "cl_khr_cooperative_matrix");
+        } catch (const std::runtime_error &e)
+        {
+            log_error("%s\n", e.what());
+            return TEST_FAIL;
+        }
+    }
+
     // Skip very large matrices, to avoid unnecessary complexity in the suite.
     const auto layoutFits =
         [](cl_device_cooperative_matrix_component_type_khr type,

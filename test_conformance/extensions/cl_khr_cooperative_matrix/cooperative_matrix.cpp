@@ -35,7 +35,9 @@
 #include "harness/conversions.h"
 #include "harness/typeWrappers.h"
 #include "harness/errorHelpers.h"
+#include "harness/featureHelpers.h"
 #include "harness/mt19937.h"
+#include "harness/parseParameters.h"
 
 #include "halffp.hpp"
 #include "program.hpp"
@@ -1158,6 +1160,23 @@ void Matrix::copyFrom(const Matrix &other)
     data = other.data;
 }
 
+std::ostream &operator<<(std::ostream &out, Variant::OperandOrder order)
+{
+    switch (order)
+    {
+        case Variant::OperandOrder::OpA:
+        case Variant::OperandOrder::OpAA: return out << "A";
+        case Variant::OperandOrder::OpB:
+        case Variant::OperandOrder::OpBB: return out << "B";
+        case Variant::OperandOrder::OpC:
+        case Variant::OperandOrder::OpCC: return out << "C";
+        default:
+            assert(false && "unexpected operand order to print");
+            std::abort();
+    }
+    return out;
+}
+
 std::string Variant::describe() const
 {
     std::ostringstream OS;
@@ -1316,9 +1335,10 @@ namespace {
 class CoopMatTest {
 public:
     CoopMatTest(cl_device_id device, cl_context context, cl_command_queue queue,
-                const char *opName, CoopMatOp op, CoopMatOpKind kind)
+                const char *opName, CoopMatOp op, CoopMatOpKind kind,
+                bool isSpirv)
         : device(device), context(context), queue(queue), opName(opName),
-          op(op), kind(kind)
+          op(op), kind(kind), isSpirv(isSpirv)
     {}
 
     // Run tests for all variants.
@@ -1341,7 +1361,7 @@ protected:
     const char *opName;
     CoopMatOp op;
     CoopMatOpKind kind;
-    const bool isSpirv = true;
+    const bool isSpirv;
 
     virtual void calcRef(std::vector<const Matrix *> &inputs, Matrix &m) = 0;
 };
@@ -1352,8 +1372,8 @@ protected:
     public:                                                                    \
         CoopMatTest_##op(cl_device_id device, cl_context context,              \
                          cl_command_queue queue, const char *opName,           \
-                         CoopMatOp op, CoopMatOpKind kind)                     \
-            : CoopMatTest(device, context, queue, opName, op, kind)            \
+                         CoopMatOp op, CoopMatOpKind kind, bool isSpirv)       \
+            : CoopMatTest(device, context, queue, opName, op, kind, isSpirv)   \
         {}                                                                     \
                                                                                \
         void calcRef(std::vector<const Matrix *> &inputs, Matrix &m) override; \
@@ -1567,11 +1587,13 @@ void CoopMatTest_copy_workgroup::calcRef(std::vector<const Matrix *> &inputs,
 void CoopMatTest_composite::calcRef(std::vector<const Matrix *> &inputs,
                                     Matrix &m)
 {
+    // OpenCL C composite inputs use exact, small integers for the fill value.
+    const int value = isSpirv ? 123 : inputs.front()->get<int>(0);
     for (size_t row = 0; row < m.nRows; row++)
     {
         for (size_t col = 0; col < m.nCols; col++)
         {
-            m.set(m.getIndex(row, col), 123);
+            m.set(m.getIndex(row, col), value);
         }
     }
 }
@@ -1926,27 +1948,47 @@ void CoopMatTest_func::calcRef(std::vector<const Matrix *> &inputs, Matrix &m)
 
 int CoopMatTest::buildAndRun(Variant &variant)
 {
-    // Generate a SPIR-V program for this variant.
+    // Generate a program for this variant, targeting either the SPIR-V-level
+    // or the OpenCL-C-level cl_khr_cooperative_matrix.
     Program prog;
-    ProgramGenerator progGen(variant, op);
-    if (!progGen.generateSpirv(&prog))
-    {
-        log_info("SPIR-V assembling failed.\n");
-        return TEST_FAIL;
-    }
-
-    // Create a program object from SPIR-V.
     cl_int err = 0;
-    clProgramWrapper clprog =
-        clCreateProgramWithIL(context, prog.spirvBinary.data(),
-                              prog.spirvBinary.size() * sizeof(uint32_t), &err);
-    test_error_fail(err, "Failed to create program with clCreateProgramWithIL");
-
-    // Build the program.
+    clProgramWrapper clprog;
     clKernelWrapper kernel;
-    err = build_program_create_kernel_helper(context, &clprog, &kernel, 0,
-                                             nullptr, "testCoopMat", "");
-    test_error_fail(err, "Failed to build program and create kernel");
+    if (isSpirv)
+    {
+        SpirVProgramGenerator progGen(variant, op);
+        if (!progGen.generateSpirv(&prog))
+        {
+            log_info("SPIR-V assembling failed.\n");
+            return TEST_FAIL;
+        }
+
+        // Create a program object from SPIR-V.
+        clprog = clCreateProgramWithIL(
+            context, prog.spirvBinary.data(),
+            prog.spirvBinary.size() * sizeof(uint32_t), &err);
+        test_error_fail(err,
+                        "Failed to create program with clCreateProgramWithIL");
+
+        // Build the program.
+        err = build_program_create_kernel_helper(context, &clprog, &kernel, 0,
+                                                 nullptr, "testCoopMat", "");
+        test_error_fail(err, "Failed to build program and create kernel");
+    }
+    else
+    {
+        OpenCLCProgramGenerator progGen(variant, op);
+        if (!progGen.generate(&prog))
+        {
+            log_info("OpenCL C program generation failed.\n");
+            return TEST_FAIL;
+        }
+
+        const char *src = prog.openclCSource.c_str();
+        err = create_single_kernel_helper(context, &clprog, &kernel, 1, &src,
+                                          "testCoopMat");
+        test_error_fail(err, "Failed to build program and create kernel");
+    }
 
     // Return success if user requested link check only.
     if (gTestContext->linkCheckOnly)
@@ -2009,6 +2051,13 @@ int CoopMatTest::buildAndRun(Variant &variant)
             variant.inputA.fill(0);
             variant.inputB.fill(1);
             variant.inputC.fill(2);
+            if (!isSpirv && op == CoopMatOp::composite)
+            {
+                // The kernel broadcasts element zero of the selected input.
+                variant.inputA.set(0, 17);
+                variant.inputB.set(0, 29);
+                variant.inputC.set(0, 43);
+            }
             break;
         case CoopMatOp::matrixmuladd_saturating: {
             // Multiplication overflow is undefined with SaturatingAccumulation.
@@ -2335,11 +2384,40 @@ Variant::OperandOrder getOrderFromKindAndUse(CoopMatOpKind kind,
 
 int CoopMatTest::runAll()
 {
-    if (isSpirv && !is_extension_available(device, "cl_khr_cooperative_matrix"))
+    if (!is_extension_available(device, "cl_khr_cooperative_matrix"))
     {
         log_info("The device does not support the "
                  "cl_khr_cooperative_matrix extension.\n");
         return TEST_SKIPPED_ITSELF;
+    }
+
+    if (!isSpirv
+        && gTestContext->cooperativeMatrixVersion < CL_MAKE_VERSION(2, 0, 0))
+    {
+        log_info("cl_khr_cooperative_matrix version 2.0.0 is required to run "
+                 "the OpenCL C tests, skipping.\n");
+        return TEST_SKIPPED_ITSELF;
+    }
+
+    if (!isSpirv
+        && (op == CoopMatOp::composite_array
+            || op == CoopMatOp::matrixmuladd_array))
+    {
+        log_info("TODO: skipping %s.\n", opName);
+        return TEST_SKIPPED_ITSELF;
+    }
+
+    const bool isMulticomponent = op == CoopMatOp::multicomponent_load
+        || op == CoopMatOp::multicomponent_store;
+    bool supportHalfVectors = true;
+    bool supportInt64 = true;
+    if (!isSpirv && isMulticomponent)
+    {
+        OpenCLCFeatures features{};
+        const int status = get_device_cl_c_features(device, features);
+        if (status != TEST_PASS) return status;
+        supportHalfVectors = device_supports_half(device);
+        supportInt64 = features.supports__opencl_c_int64;
     }
 
     // Construct list of variants to test.
@@ -2400,6 +2478,18 @@ int CoopMatTest::runAll()
                             IndexedBufferElementType<1>(mt.type);
                         for (const BufferElementType &choice : bufElementTypes)
                         {
+                            const bool isHalfVector = choice.vectorLength > 1
+                                && choice.scalarType
+                                    == CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP16_KHR;
+                            const bool isInt64 =
+                                isSignedIntType(choice.scalarType)
+                                && elementSizeOf(choice.scalarType) == 8;
+                            if ((isHalfVector && !supportHalfVectors)
+                                || (isInt64 && !supportInt64))
+                            {
+                                continue;
+                            }
+
                             // Exclude the default configuration from testing
                             // (which is covered by the normal copy test)
                             if (choice.vectorLength
@@ -2561,8 +2651,8 @@ int CoopMatTest::runAll()
             }
         }
 
-        log_info("%s%s --variant %s\n", isSpirv ? "spirv_" : "", opName,
-                 v.describe().c_str());
+        log_info("%s%s --variant %s\n", isSpirv ? "spirv_" : "opencl_c_",
+                 opName, v.describe().c_str());
         if (buildAndRun(v) != TEST_PASS)
         {
             result = TEST_FAIL;
@@ -2590,7 +2680,17 @@ int CoopMatTest::runAll()
     REGISTER_TEST(spirv_##op)                                                  \
     {                                                                          \
         CoopMatTest_##op test(device, context, queue, #op, CoopMatOp::op,      \
-                              CoopMatOpKind::kind);                            \
+                              CoopMatOpKind::kind, /*isSpirv=*/true);          \
+        return test.runAll();                                                  \
+    }
+#include "cooperative_matrix.def"
+#undef COOPMAT
+
+#define COOPMAT(op, kind)                                                      \
+    REGISTER_TEST(opencl_c_##op)                                               \
+    {                                                                          \
+        CoopMatTest_##op test(device, context, queue, #op, CoopMatOp::op,      \
+                              CoopMatOpKind::kind, /*isSpirv=*/false);         \
         return test.runAll();                                                  \
     }
 #include "cooperative_matrix.def"

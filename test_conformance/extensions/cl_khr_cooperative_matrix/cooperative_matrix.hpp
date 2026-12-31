@@ -514,6 +514,9 @@ struct TestContext
     // Runtime-reported support for double floating point extension.
     bool supportFP64 = false;
 
+    // Version of cl_khr_cooperative_matrix reported by the device.
+    cl_version cooperativeMatrixVersion = 0;
+
     // Only build programs; do not execute or verify output.
     bool linkCheckOnly = false;
 

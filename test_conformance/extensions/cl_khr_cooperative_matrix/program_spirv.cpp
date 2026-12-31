@@ -47,24 +47,7 @@ std::ostream &operator<<(std::ostream &out, Layout layout)
     return out;
 }
 
-std::ostream &operator<<(std::ostream &out, Variant::OperandOrder order)
-{
-    switch (order)
-    {
-        case Variant::OperandOrder::OpA:
-        case Variant::OperandOrder::OpAA: return out << "A";
-        case Variant::OperandOrder::OpB:
-        case Variant::OperandOrder::OpBB: return out << "B";
-        case Variant::OperandOrder::OpC:
-        case Variant::OperandOrder::OpCC: return out << "C";
-        default:
-            assert(false && "unexpected operand order to print");
-            std::abort();
-    }
-    return out;
-}
-
-void ProgramGenerator::genTypeDecls()
+void SpirVProgramGenerator::genTypeDecls()
 {
     // Determine the scalar types to declare.  A SPIR-V module cannot contain
     // duplicate non-aggregate type declarations.
@@ -146,11 +129,11 @@ void ProgramGenerator::genTypeDecls()
     spirv_text << "\n";
 }
 
-void ProgramGenerator::genSizeConstants()
+void SpirVProgramGenerator::genSizeConstants()
 {
     switch (variant.order)
     {
-        // clang-format off
+            // clang-format off
         case Variant::OperandOrder::OpA:
         case Variant::OperandOrder::OpAA:
             spirv_text << R"(
@@ -180,7 +163,7 @@ void ProgramGenerator::genSizeConstants()
     spirv_text << "\n";
 }
 
-void ProgramGenerator::genConstants()
+void SpirVProgramGenerator::genConstants()
 {
     auto getResTy = [this]() {
         std::ostringstream resTyOS;
@@ -351,7 +334,7 @@ void ProgramGenerator::genConstants()
 }
 
 
-void ProgramGenerator::genVariables()
+void SpirVProgramGenerator::genVariables()
 {
     switch (op)
     {
@@ -393,7 +376,7 @@ void ProgramGenerator::genVariables()
     }
 }
 
-void ProgramGenerator::genBody()
+void SpirVProgramGenerator::genBody()
 {
     auto getResTy = [this]() {
         std::ostringstream resTyOS;
@@ -586,7 +569,7 @@ void ProgramGenerator::genBody()
     // clang-format on
 }
 
-bool ProgramGenerator::needsConversion() const
+bool SpirVProgramGenerator::needsConversion() const
 {
     std::vector<const Matrix *> inputs;
     variant.getInputsForOperation(inputs);
@@ -605,7 +588,7 @@ bool ProgramGenerator::needsConversion() const
         || elementSizeOf(inputElementType) != elementSizeOf(outputElementType);
 }
 
-void ProgramGenerator::genMatrixTypes()
+void SpirVProgramGenerator::genMatrixTypes()
 {
     auto getDims = [this](int matrixIdx) {
         if (variant.order == Variant::OperandOrder::OpABC)
@@ -668,7 +651,7 @@ void ProgramGenerator::genMatrixTypes()
     }
 }
 
-std::string ProgramGenerator::emitConversion()
+std::string SpirVProgramGenerator::emitConversion()
 {
     std::vector<const Matrix *> inputs;
     variant.getInputsForOperation(inputs);
@@ -731,7 +714,7 @@ std::string ProgramGenerator::emitConversion()
     return "%result";
 }
 
-bool ProgramGenerator::generateSpirv(Program *prog_out)
+bool SpirVProgramGenerator::generateSpirv(Program *prog_out)
 {
     // Capabilities that depend on the supported variants.
     std::set<std::string> capabilities;
