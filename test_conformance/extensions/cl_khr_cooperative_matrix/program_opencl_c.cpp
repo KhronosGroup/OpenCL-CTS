@@ -159,10 +159,9 @@ OperandBuffer getOperandBuffer(const Variant &variant)
         case Variant::OperandOrder::OpC:
         case Variant::OperandOrder::OpCC:
             return { "inC", variant.layoutC, variant.strideC };
-        case Variant::OperandOrder::OpABC:
-            assert(false && "OpABC has no single operand");
-            std::abort();
+        case Variant::OperandOrder::OpABC: break;
     }
+    return {};
 }
 
 } // namespace
