@@ -21,7 +21,7 @@
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
        %void = OpTypeVoid
       %half = OpTypeFloat 16
-    %v8half = OpTypeVector %half 4
+    %v8half = OpTypeVector %half 8
 %_ptr_CrossWorkgroup_half = OpTypePointer CrossWorkgroup %half
 %_ptr_CrossWorkgroup_v8half = OpTypePointer CrossWorkgroup %v8half
          %13 = OpTypeFunction %void %_ptr_CrossWorkgroup_v8half %_ptr_CrossWorkgroup_half %uint
